@@ -12,6 +12,7 @@ class SourceConfig:
     # 文件名（csv/parquet/xlsx 均可，按扩展名读取）
     files: dict = field(default_factory=lambda: {
         "orders": "orders.csv",            # 订单表（order sheet）
+        "gift_mapping": "gift_mapping.csv",
         "products": "products.csv",        # 产品主数据（main）
         "promotions": "promotions.csv",    # 活动排期（Promotion）
         "expense": "expense.csv",          # 投放花费（expense；旧版 Advertisement 字段名也能读）
@@ -124,8 +125,8 @@ class FeatureConfig:
     post_days: int = 7
     lag_decay: float = 0.7          # 前后窗口内距离越远权重越小
     use_squared_depth: bool = True  # 非线性力度项
-    # 赠品（v9 默认关闭）：赠品主要是礼金充值，不作为力度变量，也不计赠品成本
-    use_gift: bool = False
+    # v10.1 将超额赠品成本率作为活动力度，并计入利润。
+    use_gift: bool = True
     # 同品类交叉（一个单品打折对同品类其他单品的影响）。合成数据验证：真实存在时关掉会高估排期增量约 50%，
     # 所以默认保留，但先验收窄（treatment_prior_sd_by_var["cross"]）；真实数据里方向不稳时用 --cross off 做对照
     use_cross: bool = True
@@ -235,6 +236,7 @@ class ModelConfig:
 class McConfig:
     """MaxCompute 取数（fetch_mc.py / mc_sql.py）。表名、分区条件按实际情况填 [核对]。"""
     tables: dict = field(default_factory=lambda: {
+        "gift_mapping": "proya_a.ods_feishu_mechanism_texture_gift",
         "orders": "proj.order_sheet",        # 订单表
         "erp_detail": "proj.erp_detail",     # ERP 明细；没有就设为 ""
         "erp_main": "proj.erp_main",         # ERP Main；没有就设为 ""
@@ -271,6 +273,8 @@ def apply_spec(cfg: "Config", spec: str = "v10", ad_mode: str | None = None) -> 
     f, m = cfg.feature, cfg.model
     if spec in ("v7", "v8", "v9"):  # v10 的 Meridian 设定还原
         m.media_unit_scale, m.unique_sigma, m.baseline_geo = "none", False, None
+    if spec == "v9":
+        f.use_gift = False
     if spec == "v7":
         f.use_cross, f.season_fourier_order, f.merge_ad_channels = True, 2, False
         f.sparse_unit_action, f.ad_mode = "keep", "media"

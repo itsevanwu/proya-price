@@ -166,12 +166,30 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   FROM p0 WHERE rn = 1
 )""")
     # 拆件：product_codes 用 | 分隔，同码出现两次 = 2 件
+    ctes.append(f"""rules_distinct AS (
+  SELECT DISTINCT TRIM(final_code_combination) AS combination,
+         {S('main_product_code')} AS main_codes, {S('gift_product_code')} AS gift_codes
+  FROM {t['gift_mapping']} {_where(cfg, 'gift_mapping', 'final_code_combination IS NOT NULL')}
+)""")
+    ctes.append("""rules AS (
+  SELECT combination, MAX(main_codes) AS main_codes, MAX(gift_codes) AS gift_codes
+  FROM rules_distinct GROUP BY combination HAVING COUNT(1) = 1
+)""")
+    ctes.append("""order_roles AS (
+  SELECT o.oid, CASE WHEN r.combination IS NULL THEN o.product_codes ELSE r.main_codes END AS codes,
+         CASE WHEN r.combination IS NOT NULL THEN 'main' END AS mapped_role
+  FROM o5 o LEFT JOIN rules r ON o.product_codes = r.combination
+  UNION ALL
+  SELECT o.oid, r.gift_codes AS codes, 'gift' AS mapped_role
+  FROM o5 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
+)""")
     ctes.append("""it0 AS (
-  SELECT o.oid, REGEXP_REPLACE(TRIM(code), '[-_][0-9]+$', '') AS code_norm
-  FROM o5 o LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(o.product_codes, '[|]', ','), ',')) e AS code
+  SELECT o.oid, o.mapped_role, REGEXP_REPLACE(TRIM(code), '[-_][0-9]+$', '') AS code_norm
+  FROM order_roles o LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(o.codes, '[|]', ','), ',')) e AS code
+  WHERE o.codes IS NOT NULL
 )""")
     ctes.append("""it1 AS (
-  SELECT i.oid, i.code_norm, COALESCE(p.prole, 'unmatched') AS prole, p.retail_price, p.product_cost,
+  SELECT i.oid, i.code_norm, i.mapped_role, p.prole AS old_role, COALESCE(i.mapped_role, p.prole, 'unmatched') AS prole, p.retail_price, p.product_cost,
          p.sku, p.series, p.third_category
   FROM it0 i LEFT JOIN p1 p ON i.code_norm = p.code_norm
 )""")
@@ -182,14 +200,14 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
          COALESCE(i.retail_price, mw.avg_rp, 1.0) AS w_raw, 1 AS k
   FROM it1 i JOIN mainw mw ON i.oid = mw.oid WHERE i.prole = 'main'
 )""")
-    ctes.append("wsum AS (SELECT oid, SUM(w_raw) AS ws FROM it2 GROUP BY oid)")
+    ctes.append("wsum AS (SELECT oid, SUM(w_raw) AS ws, COUNT(1) AS n_main FROM it2 GROUP BY oid)")
     ctes.append("""cr AS (
   SELECT 1 AS k, PERCENTILE_APPROX(product_cost / retail_price, 0.5) AS cost_rate
   FROM it2 WHERE product_cost IS NOT NULL AND retail_price > 0
 )""")
     ctes.append("""it3a AS (
   SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category,
-         i.retail_price, i.product_cost, i.w_raw / ws.ws AS w,
+         i.retail_price, i.product_cost, CASE WHEN ws.ws > 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
          COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
          o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
          cr.cost_rate
@@ -224,7 +242,7 @@ def q_sku_day(cfg: Config, start: str, end: str) -> str:
     ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN keep ELSE 0.0 END) AS units_other")
     ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN paid * keep ELSE 0.0 END) AS paid_other")
     return base_ctes(cfg, start, end) + f"""
-SELECT sku, pay_date AS dt,
+SELECT 1 AS gift_mapping_version, sku, pay_date AS dt,
        SUM(keep) AS units, COUNT(1) AS units_gross, SUM(w) AS orders_gross, SUM(w * (1.0 - keep)) AS refund_orders,
        SUM(retail * keep) AS retail, SUM(sales * keep) AS sales, SUM(paid * keep) AS paid, SUM(comm * keep) AS comm,
        SUM(pfund * keep) AS pfund, SUM(gift_cost * keep) AS gift_cost, SUM(cogs * keep) AS cogs,
@@ -240,20 +258,20 @@ FROM it3{_chan_where(cfg)} GROUP BY sku, pay_date"""
 def q_code_day(cfg: Config, start: str, end: str) -> str:
     """产品编码（10 码）× 日 的成交件数和成交额（不扣退款：退款不改变成交价），用于按"每个编码的最高成交价"定常态日。"""
     return base_ctes(cfg, start, end) + f"""
-SELECT code_norm AS code, sku, pay_date AS dt, COUNT(1) AS n, SUM(paid) AS paid, SUM(sales) AS sales
+SELECT 1 AS gift_mapping_version, code_norm AS code, sku, pay_date AS dt, COUNT(1) AS n, SUM(paid) AS paid, SUM(sales) AS sales
 FROM it3{_chan_where(cfg)} GROUP BY code_norm, sku, pay_date"""
 
 
 def q_sku_attr(cfg: Config, start: str, end: str) -> str:
     return base_ctes(cfg, start, end) + f"""
-SELECT sku, MAX(series) AS series, MAX(third_category) AS third_category,
+SELECT 1 AS gift_mapping_version, sku, MAX(series) AS series, MAX(third_category) AS third_category,
        SUM(paid * keep) AS paid_total, SUM(keep) AS units_total
 FROM it3{_chan_where(cfg)} GROUP BY sku"""
 
 
 def q_goods_map(cfg: Config, start: str, end: str) -> str:
     return base_ctes(cfg, start, end) + """
-SELECT goods_id, sku, COUNT(1) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
+SELECT 1 AS gift_mapping_version, goods_id, sku, COUNT(1) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
 
 
 def q_channel_counts(cfg: Config, start: str, end: str) -> str:
@@ -298,7 +316,10 @@ r AS (
   FROM (SELECT o4.*, CASE WHEN pfee_o IS NOT NULL THEN 1 ELSE 0 END AS pfee_base_flag FROM o4) x
 ),
 itc AS (
-  SELECT 1 AS k, COUNT(1) AS items_total, SUM(CASE WHEN prole = 'unmatched' THEN 1 ELSE 0 END) AS items_unmatched,
+  SELECT 1 AS k, COUNT(1) AS items_total, SUM(CASE WHEN old_role IS NULL THEN 1 ELSE 0 END) AS items_unmatched,
+         COUNT(DISTINCT CASE WHEN mapped_role IS NOT NULL THEN oid END) AS gift_mapped_orders,
+         SUM(CASE WHEN mapped_role = 'gift' AND old_role = 'main' THEN 1 ELSE 0 END) AS main_to_gift,
+         SUM(CASE WHEN prole = 'gift' AND product_cost IS NULL THEN 1 ELSE 0 END) AS gift_cost_missing,
          SUM(CASE WHEN prole = 'main' AND product_cost IS NULL THEN 1 ELSE 0 END) AS items_cost_missing
   FROM it1
 ),
@@ -308,12 +329,13 @@ nm AS (
          SUM(CASE WHEN o.qty IS NOT NULL AND o.qty = mw.n_main THEN 1 ELSE 0 END) AS num_eq_main_items
   FROM mainw mw JOIN o5 o ON mw.oid = o.oid
 ){sl}
-SELECT raw.orders_raw, plat.orders_platform, plat.orders_platform - dd.orders_dedup AS dup_oid_rows, dd.orders_dedup,
+SELECT 1 AS gift_mapping_version, raw.orders_raw, plat.orders_platform, plat.orders_platform - dd.orders_dedup AS dup_oid_rows, dd.orders_dedup,
        e.erp_matched, e.erp_main_matched, e.presale_unpaid_orders, e.presale_unpaid_amount,
        e.share_both, e.share_equal, e.share_diff_amount,
        r.orders_kept, r.refund_full_orders, r.refund_partial_orders, r.refund_status5_but_erp_no_refund,
        r.erp_refund_but_status_not5, r.commission_imputed_orders,
        itc.items_total, itc.items_unmatched, itc.items_cost_missing,
+       itc.gift_mapped_orders, r.orders_kept - itc.gift_mapped_orders AS gift_fallback_orders, itc.main_to_gift, itc.gift_cost_missing,
        nm.orders_with_main, nm.num_known, nm.num_eq_main_items{', slc.self_live_suborders, slc.self_live_matched' if sl else ''}
 FROM raw JOIN plat ON raw.k = plat.k JOIN dd ON raw.k = dd.k JOIN e ON raw.k = e.k JOIN r ON raw.k = r.k
 JOIN itc ON raw.k = itc.k JOIN nm ON raw.k = nm.k{' JOIN slc ON raw.k = slc.k' if sl else ''}"""
@@ -356,6 +378,11 @@ FROM {cfg.mc.tables['expense']} {_where(cfg, 'expense', kw, f"{dt} BETWEEN '{sta
 GROUP BY {dt}, big_product_name"""
 
 
+def q_gift_mapping(cfg: Config, start: str, end: str) -> str:
+    return (f"SELECT final_code_combination, main_product_code, gift_product_code "
+            f"FROM {cfg.mc.tables['gift_mapping']} {_where(cfg, 'gift_mapping')}")
+
+
 def q_products(cfg: Config, start: str, end: str) -> str:
     sc = cfg.scope
     return (f"SELECT product_code, product_name, third_category, single_name, product_grading, product_cost, retail_price, "
@@ -384,6 +411,7 @@ QUERIES = {
     "platform_counts": (q_platform_counts, True, True),
     "refund_status_counts": (q_refund_status_counts, True, True),
     "coupons": (q_coupons, True, True),
+    "gift_mapping": (q_gift_mapping, False, True),
     "products": (q_products, False, True),
     "promotions": (q_promotions, False, True),
     "live": (q_live, False, False),

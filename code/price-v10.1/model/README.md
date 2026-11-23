@@ -95,7 +95,7 @@ python -m proya_mmm.backtest --source agg --data-dir ./data_agg --out ./out_back
 | | `talent_id` / `talent_nm` / `tot_comsn_amt` | 佣金；有达人但佣金为空时按默认佣金率补 |
 | | `tm_promotion_desc` | 券名汇总（`coupon_names.csv`）；可按关键词识别平台出资部分 |
 | 产品主数据 | `product_code` | 关联订单 |
-| | `product_type` | 正装/套装 → 主品；赠品/小样/中样/物料 → 赠品（70 开头编码也算赠品） |
+| | `product_type` | 完整组合未命中主赠映射时沿用商品类型、70 前缀及零售价规则 |
 | | `single_name_summary` | 分析单元（大单品）；广告也按它关联 |
 | | `retail_price` | 订单金额分摊权重；力度的分母 |
 | | `product_cost` | 主品成本；赠品成本 → **赠品力度** 和利润扣项 |
@@ -124,6 +124,7 @@ python -m proya_mmm.backtest --source agg --data-dir ./data_agg --out ./out_back
 - 合并 ERP 后剔除预售未付尾款订单。
 - 退款比例 = `refund_amount` ÷ 分摊后应收（应收为 0 时按 `refund_num ÷ num`）；净件数、净金额 = 原值 ×（1 − 退款比例）。
 - 订单渠道标签：自播 > 达播（李佳琦 / 二梯队达播）> 货架，与 expense 的 `channel2` 一一对应。
+- v10.1 先用完整订单编码组合匹配主赠映射表，按两栏的实际件数分别计入主品销量和赠品成本。见《使用说明》的“v10.1 赠品口径”。
 - 订单金额、实付、佣金、平台费按**零售价权重**分摊到订单内各主品；订单内赠品的成本也按同样权重分摊到主品。
 
 ### 2. 建模单元（`preprocess.tiering`）

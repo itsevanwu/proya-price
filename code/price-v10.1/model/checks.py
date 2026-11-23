@@ -79,7 +79,12 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
 
     # 订单 → 件
     r = log["items_unmatched"] / max(log["items_total"], 1)
-    add("product_codes 未匹配主数据的件占比", round(r, 4), r < 0.02, "未匹配的件既不算主品也不算赠品")
+    add("product_codes 未匹配主数据的件占比", round(r, 4), r < 0.02, "主赠映射能识别角色；成本和零售价仍依赖商品主数据")
+    if "gift_mapped_orders" in log:
+        add("命中主赠映射的订单数", log["gift_mapped_orders"], True)
+        add("沿用原分类的订单数", log["gift_fallback_orders"], True)
+        add("从主品改判为赠品的件数", log["main_to_gift"], True)
+        add("赠品成本缺失件数", log["gift_cost_missing"], log["gift_cost_missing"] == 0, "缺失成本按 0 计")
     add("无主品的订单数（已剔除）", log["orders_without_main_item"], log["orders_without_main_item"] / n_tb < 0.01,
         "只含赠品或全部未匹配")
     add("主品成本缺失的件数（按成本率补）", log["items_cost_missing"], log["items_cost_missing"] == 0,

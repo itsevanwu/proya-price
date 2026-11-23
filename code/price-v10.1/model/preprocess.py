@@ -9,7 +9,7 @@
    - 平台费：platform_cost 按 tid 内各子单应收占比分摊到子单
 3. 订单渠道标签：自播（oid 在 self live 的 sub_order 中）> 达播（goods_id + 支付日匹配达播排期）> 货架。
 4. product_codes 按 | 拆成件（同码写两遍 = 2 件），关联主数据。
-5. 主品 vs 赠品：按 product_type（正装/套装 → 主品；赠品/小样/中样/物料 → 赠品）或 70 开头编码。
+5. 完整组合命中机制表时按主赠两栏拆件；未命中时按 product_type（正装/套装 → 主品；赠品/小样/中样/物料 → 赠品）或 70 开头编码。
 6. 订单金额（total_amount、share_amount、佣金、平台出资、平台费）按零售价权重分摊到主品；
    赠品成本也按同样权重分摊到主品，作为主品的赠品成本。
 """
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .io_loaders import PROMO_SCOPE_COL
+from .io_loaders import GIFT_FIELDS, PROMO_SCOPE_COL
 from .promo_math import live_period
 
 _SAVE_RE = re.compile(r"([^|:]+):省([\d.]+)元")
@@ -160,6 +160,31 @@ def _dedup_live(live: pd.DataFrame) -> pd.DataFrame:
     return lv.groupby(["goods_id", "live_date"], as_index=False)["expert_name"].max()
 
 
+def split_items(orders: pd.DataFrame, mapping: pd.DataFrame | None) -> pd.DataFrame:
+    """先按完整组合区分角色，再拆件；同一个码可以同时出现在主品和赠品栏。"""
+    if mapping is None:  # 合成订单使用生成器自带的商品分类
+        parts = orders.assign(codes=orders["product_codes"], mapped_role=None)
+    else:
+        fields = list(GIFT_FIELDS)
+        rules = mapping[fields].dropna(subset=[fields[0]]).drop_duplicates()
+        # 同一组合有多种主赠定义时回退旧规则，与 SQL 一致。
+        rules = rules[~rules[fields[0]].duplicated(keep=False)]
+        joined = orders.merge(rules, left_on="product_codes", right_on=fields[0], how="left",
+                              validate="many_to_one")
+        hit = joined[fields[0]].notna()
+
+        def group_rows(mask, column, role):
+            rows = joined.loc[mask]
+            return rows[orders.columns].assign(codes=rows[column], mapped_role=role)
+
+        parts = pd.concat([
+            group_rows(~hit, "product_codes", None),
+            group_rows(hit & joined["main_product_code"].notna(), "main_product_code", "main"),
+            group_rows(hit & joined["gift_product_code"].notna(), "gift_product_code", "gift"),
+        ], ignore_index=True)
+    return parts.assign(code=parts["codes"].str.split("|", regex=False)).explode("code").drop(columns="codes")
+
+
 def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) -> pd.DataFrame:
     """返回主品明细（每件一行），金额已分摊（未扣退款；扣退款在 daily_sku_panel 里按 keep 做）。"""
     o = tables["orders"].copy()
@@ -200,14 +225,18 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     log["commission_imputed_orders"] = int(o["commission_imputed"].sum())
 
     # 拆件
-    it = (o[["oid", "pay_date", "keep", "channel", "goods_id", "product_codes"]]
-          .assign(code=o["product_codes"].str.split("|")).explode("code"))
+    it = split_items(o[["oid", "pay_date", "keep", "channel", "goods_id", "product_codes"]],
+                     tables.get("gift_mapping"))
     it["code_norm"] = _norm_code(it["code"])
     it = it.merge(products[["code_norm", "role", "retail_price", "product_cost", cfg.product.sku_key,
                             "series", "third_category"]], on="code_norm", how="left")
-    it["role"] = it["role"].fillna("unmatched")
+    log["items_unmatched"] = int(it["role"].isna().sum())
+    log["gift_mapped_orders"] = it.loc[it["mapped_role"].notna(), "oid"].nunique()
+    log["gift_fallback_orders"] = len(o) - log["gift_mapped_orders"]
+    log["main_to_gift"] = int((it["mapped_role"].eq("gift") & it["role"].eq("main")).sum())
+    it["role"] = it["mapped_role"].combine_first(it["role"]).fillna("unmatched")
     log["items_total"] = len(it)
-    log["items_unmatched"] = int((it["role"] == "unmatched").sum())
+    log["gift_cost_missing"] = int((it["role"].eq("gift") & it["product_cost"].isna()).sum())
 
     # 件数核对：ERP num vs 拆出的主品件数
     if o["num"].notna().any():
@@ -222,7 +251,9 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     # 权重：零售价；缺失时用订单内主品零售价中位数，仍缺则等权
     med = main.groupby("oid")["retail_price"].transform("median")
     main["w"] = main["retail_price"].fillna(med).fillna(1.0)
-    main["w"] = main["w"] / main.groupby("oid")["w"].transform("sum")
+    weights = main.groupby("oid")["w"]
+    total_weight = weights.transform("sum")
+    main["w"] = main["w"].div(total_weight.where(total_weight > 0)).fillna(1 / weights.transform("size"))
     no_main = set(o["oid"]) - set(main["oid"])
     log["orders_without_main_item"] = len(no_main)
 

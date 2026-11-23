@@ -14,7 +14,9 @@ import pandas as pd
 from .config import Config
 
 # 只列建模用到的字段；其余字段读入后保留但不使用
+GIFT_FIELDS = ("final_code_combination", "main_product_code", "gift_product_code")
 TABLES = {
+    "gift_mapping": dict.fromkeys(GIFT_FIELDS, "str"),
     "orders": {  # order sheet
         "oid": "str", "pay_time": "str", "goods_name": "str", "spec_id": "str",
         "platform_name": "str", "total_amount": "num", "talent_id": "str", "talent_nm": "str",
@@ -58,6 +60,7 @@ TABLES = {
     },
 }
 REQUIRED = {
+    "gift_mapping": GIFT_FIELDS,
     "orders": ["oid", "pay_time", "platform_name", "total_amount", "share_amount", "refund_status", "product_codes"],
     "products": ["product_code", "product_cost", "retail_price", "product_type", "single_name_summary"],
     "promotions": ["开始日期", "结束日期"],
@@ -150,10 +153,14 @@ def load_tables(cfg: Config) -> dict[str, pd.DataFrame | None]:
                 # 兼容旧文件名
                 if name == "expense" and (d / "ads.csv").exists():
                     path = d / "ads.csv"
+                elif name == "gift_mapping" and not cfg.feature.use_gift:
+                    continue
                 elif name in OPTIONAL:
                     warnings.warn(f"可选表 {name} 不存在（{path}），跳过相关处理")
                     continue
             raw[name] = _read_file(path, sheet)
+    if src.kind != "synth" and cfg.feature.use_gift and raw.get("gift_mapping") is None:
+        raise ValueError("明细模式需要 gift_mapping，先从 MaxCompute 导出主赠映射表")
     out = {k: (clean(k, v) if v is not None else None) for k, v in raw.items()}
     for k in OPTIONAL:
         out.setdefault(k, None)

@@ -52,6 +52,13 @@ def load_tables(cfg: Config) -> dict:
     missing = [n for n in ["sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"] if agg[n] is None]
     if missing:
         raise FileNotFoundError(f"{d} 下缺少汇总结果：{missing}（先运行 fetch_mc）")
+    if cfg.feature.use_gift:
+        for name in ("sku_day", "sku_attr", "code_day", "goods_map", "checks"):
+            df = agg[name]
+            if df is None:
+                continue
+            if "gift_mapping_version" not in df or not df["gift_mapping_version"].eq("1").all():
+                raise ValueError(f"{name} 包含旧口径数据，请用新版 fetch_mc 从订单重新生成汇总")
     # 按块汇总的计数表：本地再合计
     agg["sku_day"] = _num(agg["sku_day"], skip=("sku", "dt"))
     agg["sku_attr"] = _num(agg["sku_attr"], skip=("sku", "series", "third_category"))
@@ -111,6 +118,9 @@ def _log_from_checks(agg: dict) -> dict:
         items_cost_missing=int(g("items_cost_missing")),
         orders_without_main_item=int(g("orders_kept") - g("orders_with_main")),
     )
+    for key in ("gift_mapped_orders", "gift_fallback_orders", "main_to_gift", "gift_cost_missing"):
+        if key in c:
+            log[key] = int(g(key))
     if g("num_known") > 0:
         log["num_eq_main_items_share"] = round(g("num_eq_main_items") / g("num_known"), 4)
         log["num_vs_items_examples"] = []
