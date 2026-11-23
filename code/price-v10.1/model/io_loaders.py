@@ -109,6 +109,14 @@ def _read_file(path: Path, sheet: str | None = None) -> pd.DataFrame:
 def clean(name: str, df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
+    if name == "promotions":
+        # MaxCompute 清洗表使用英文列名，明细文件也可以使用飞书原表头。
+        aliases = {"seq_no": "序号", "year": "年份", "source_version": "版本(来源表)",
+                   "activity_name": "活动名称", "discount_rule": "优惠规则", "price_tier": "价格档",
+                   "gift_tier": "赠品档", "record_type": "记录类型", "scope": PROMO_SCOPE_COL,
+                   "series_line": "系列线", "start_date": "开始日期", "end_date": "结束日期",
+                   "status": "状态"}
+        df = df.rename(columns={k: v for k, v in aliases.items() if v not in df.columns})
     if name == "expense":
         df = df.rename(columns={k: v for k, v in EXPENSE_ALIASES.items() if k in df.columns})
         if "channel2" not in df.columns:  # 旧表没有销售渠道，全部视为货架

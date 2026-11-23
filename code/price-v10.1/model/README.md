@@ -56,28 +56,28 @@ python -m proya_mmm.run_pipeline ... --plans pending_plans.csv
 
 | 在哪做 | 做什么 | 数据量 |
 |---|---|---|
-| MaxCompute（`mc_sql.py`） | 去重、合并 ERP、剔除预售未付尾款、退款、渠道标签、拆件、金额分摊、单品×日汇总、两阶段峰值、数据检查计数 | 扫全量明细 |
-| 拉回本地（`fetch_mc.py`） | 按月切块执行，每块几百到几千行；达到 1 万行上限时自动对半再切 | 单品×日约几十万行 |
+| MaxCompute（`data_fetch/mc_sql.py`） | 去重、合并 ERP、剔除预售未付尾款、退款、渠道标签、拆件、金额分摊、单品×日汇总、两阶段峰值、数据检查计数 | 扫全量明细 |
+| 拉回本地（`data_fetch`） | 按月切块执行，每块几百到几千行；达到 1 万行上限时自动对半再切 | 单品×日约几十万行 |
 | 本地（`agg.py` + 原有代码） | 特征、建模、反事实、方案模拟、回测 | 与明细模式完全相同 |
 
 ```bash
-# 1. 在 config.py 的 McConfig 里填表名和分区条件（MaxCompute 分区表必须写分区条件）
+# 1. 在 data_fetch/config.toml 中配置表名和分区条件（MaxCompute 分区表必须写分区条件）
 # 2a. 能用 pyodps 连 MaxCompute：自动执行并拉取
 pip install pyodps
 export ODPS_ACCESS_ID=... ODPS_ACCESS_KEY=... ODPS_PROJECT=... ODPS_ENDPOINT=...
-python -m proya_mmm.fetch_mc --start 2025-01-01 --end 2025-01-31 --out ./data_agg_test   # 先拉一个月试
-python -m proya_mmm.fetch_mc --out ./data_agg
+python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./data_agg_test   # 先拉一个月试
+python -m data_fetch --out ./data_agg
 # 2b. 只能在 DataWorks 控制台跑 SQL：先生成 SQL 文件，逐个执行，结果存成 data_agg/<名称>/<起始日>_<结束日>.csv
-python -m proya_mmm.fetch_mc --render-only --out ./sql_rendered
+python -m data_fetch --render-only --out ./sql_rendered
 # 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 data_agg/ 下）
-python -m proya_mmm.run_pipeline --source agg --data-dir ./data_agg --checks-only --out ./out
-python -m proya_mmm.run_pipeline --source agg --data-dir ./data_agg --out ./out
-python -m proya_mmm.backtest --source agg --data-dir ./data_agg --out ./out_backtest
+python -m model.run_pipeline --source agg --data-dir ./data_agg --checks-only --out ./out
+python -m model.run_pipeline --source agg --data-dir ./data_agg --out ./out
+python -m model.backtest --source agg --data-dir ./data_agg --out ./out_backtest
 ```
 
 拉回本地的结果：`sku_day`（单品×日的件数、金额、成本、平台费、峰值分位数、分渠道件数）、`sku_attr`、`goods_map`、`expense_day`、`checks` 等计数表，以及产品主数据、活动排期、达播排期三张小表。没有订单级明细离开 MaxCompute。
 
-**验证**：同一套 SQL 在 DuckDB 上（经 sqlglot 从 Hive 语法转写）对合成数据执行，与明细模式比对：件数、金额、成本、佣金、广告、达播变量、活动和固定投入完全一致；平台费差 0.008%（跨月主订单）；折扣力度相关 0.997–0.999（SQL 用近似分位数，长尾单元的峰值按单品件数加权）。**尚未在真实 MaxCompute 上执行过**，首次请先拉一个月；如遇函数不支持，可在 SQL 前加 `set odps.sql.hive.compatible=true;`。
+**验证**：同一套 SQL 在 DuckDB 上（经 sqlglot 从 Hive 语法转写）对合成数据执行，与明细模式比对：件数、金额、成本、佣金、广告、达播变量、活动和固定投入完全一致；平台费差 0.008%（跨月主订单）；折扣力度相关 0.997–0.999（SQL 用近似分位数，长尾单元的峰值按单品件数加权）。独立取数程序已用 2026-06-01 的真实数据完成新旧 SQL 对账，并通过模型读入检查。
 
 与明细模式的差别：广告只能按 `channel2` 归并（汇总表不含 `point_map`）。
 

@@ -103,7 +103,7 @@ def main(argv=None):
         truth = res["truth"]
     elif a.source == "agg":  # MaxCompute 汇总结果（fetch_mc.py 的输出）
         from . import agg
-        tables = agg.load_tables(cfg)
+        tables = agg.load_tables(cfg, start=a.start, end=a.end, all_channels=a.all_channels)
     else:
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)

@@ -43,18 +43,18 @@ def _in(vals) -> str:
 
 
 def _where(cfg: Config, table: str, *conds: str) -> str:
-    extra = cfg.mc.where.get(table, "")
+    extra = cfg.where.get(table, "")
     cs = [c for c in (extra, *conds) if c]
     return ("WHERE " + " AND ".join(f"({c})" for c in cs)) if cs else ""
 
 
 def _has(cfg: Config, name: str) -> bool:
-    return bool(cfg.mc.tables.get(name))
+    return bool(cfg.tables.get(name))
 
 
 def base_ctes(cfg: Config, start: str, end: str) -> str:
     """单品明细（it3）之前的全部 CTE。start / end：支付日期 'YYYY-MM-DD'（含两端）。"""
-    t, sc, pc, fc = cfg.mc.tables, cfg.scope, cfg.product, cfg.feature
+    t, pc = cfg.tables, cfg.rules
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     ctes = []
     # 订单：平台、日期；淘宝重复 oid 只保留一行（金额相同）
@@ -65,7 +65,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
          {N('tot_comsn_amt')} AS tot_comsn_amt, {S('talent_id')} AS talent_id, {S('talent_nm')} AS talent_nm,
          {N('refund_status')} AS refund_status, tm_promotion_desc,
          ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(pay_time AS STRING)) AS rn
-  FROM {t['orders']} {_where(cfg, 'orders', f"platform_name IN ({_in(sc.platforms)})", rng)}
+  FROM {t['orders']} {_where(cfg, 'orders', f"platform_name IN ({_in(cfg.platforms)})", rng)}
 )""")
     ctes.append("o1 AS (SELECT * FROM o0 WHERE rn = 1)")
     if _has(cfg, "erp_detail"):
@@ -110,11 +110,11 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   FROM o2
 )""")
     pf = "0.0"
-    if cfg.cost.platform_funded_keywords:
+    if cfg.rules.platform_funded_keywords:
         parts = [f"COALESCE({N(f'REGEXP_EXTRACT(tm_promotion_desc, ' + chr(39) + k + '[^|:]*:省([0-9.]+)元' + chr(39) + ', 1)')}, 0)"
-                 for k in cfg.cost.platform_funded_keywords]
+                 for k in cfg.rules.platform_funded_keywords]
         pf = " + ".join(parts)
-    use_pfee = "CASE WHEN tid_share > 0 THEN platform_cost * erp_share / tid_share END" if cfg.cost.use_erp_platform_cost \
+    use_pfee = "CASE WHEN tid_share > 0 THEN platform_cost * erp_share / tid_share END" if cfg.rules.use_erp_platform_cost \
         else "CAST(NULL AS DOUBLE)"
     ctes.append(f"""o4 AS (
   SELECT o3.*,
@@ -125,7 +125,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
               ELSE status5 END AS refund_frac,
          {use_pfee} AS pfee_o,
          CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL
-              THEN {cfg.cost.default_commission_rate} * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
+              THEN {cfg.rules.default_commission_rate} * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
          CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL THEN 1 ELSE 0 END AS comm_imputed,
          {pf} AS platform_funded
   FROM o3 WHERE presale_unpaid = 0
@@ -157,7 +157,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
          {S('third_category')} AS third_category,
          ROW_NUMBER() OVER (PARTITION BY {code_norm}
                             ORDER BY {del_flag} ASC, CASE WHEN {N('product_cost')} IS NULL THEN 1 ELSE 0 END ASC) AS rn
-  FROM {t['products']} {_where(cfg, 'products', f"brand IS NULL OR brand = '{sc.brand}'" if sc.brand else '')}
+  FROM {t['products']} {_where(cfg, 'products', f"brand IS NULL OR brand = '{cfg.brand}'" if cfg.brand else '')}
 )""")
     ctes.append(f"""p1 AS (
   SELECT code_norm, retail_price, product_cost, sku, series, third_category,
@@ -227,13 +227,13 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
 
 def _chan_where(cfg: Config) -> str:
     """建模渠道过滤（v9：默认只保留货架、自播）。渠道分布、数据检查不过滤。"""
-    keep = cfg.scope.model_channels
+    keep = cfg.model_channels
     return f" WHERE channel IN ({_in(list(keep))})" if keep else ""
 
 
 def q_sku_day(cfg: Config, start: str, end: str) -> str:
-    q = cfg.feature.peak_quantile
-    chans = list(cfg.mc.channel_cols.items())
+    q = cfg.rules.peak_quantile
+    chans = list(cfg.channel_cols.items())
     known = _in([c for c, _ in chans])
     ch_cols = []
     for c, suf in chans:
@@ -280,7 +280,7 @@ SELECT channel, COUNT(1) AS n FROM o5 GROUP BY channel"""
 
 
 def q_checks(cfg: Config, start: str, end: str) -> str:
-    t, sc = cfg.mc.tables, cfg.scope
+    t = cfg.tables
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     sl = ""
     if _has(cfg, "self_live"):
@@ -343,21 +343,21 @@ JOIN itc ON raw.k = itc.k JOIN nm ON raw.k = nm.k{' JOIN slc ON raw.k = slc.k' i
 
 def q_platform_counts(cfg: Config, start: str, end: str) -> str:
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
-    return f"""SELECT platform_name, COUNT(1) AS n FROM {cfg.mc.tables['orders']} {_where(cfg, 'orders', rng)} GROUP BY platform_name"""
+    return f"""SELECT platform_name, COUNT(1) AS n FROM {cfg.tables['orders']} {_where(cfg, 'orders', rng)} GROUP BY platform_name"""
 
 
 def q_refund_status_counts(cfg: Config, start: str, end: str) -> str:
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
-    return (f"SELECT CAST(refund_status AS STRING) AS refund_status, COUNT(1) AS n FROM {cfg.mc.tables['orders']} "
-            f"{_where(cfg, 'orders', f'platform_name IN ({_in(cfg.scope.platforms)})', rng)} GROUP BY CAST(refund_status AS STRING)")
+    return (f"SELECT CAST(refund_status AS STRING) AS refund_status, COUNT(1) AS n FROM {cfg.tables['orders']} "
+            f"{_where(cfg, 'orders', f'platform_name IN ({_in(cfg.platforms)})', rng)} GROUP BY CAST(refund_status AS STRING)")
 
 
 def q_coupons(cfg: Config, start: str, end: str) -> str:
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     return f"""WITH c0 AS (
-  SELECT part FROM {cfg.mc.tables['orders']}
+  SELECT part FROM {cfg.tables['orders']}
   LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(tm_promotion_desc, '[|]', '~'), '~')) e AS part
-  {_where(cfg, 'orders', f"platform_name IN ({_in(cfg.scope.platforms)})", rng, 'tm_promotion_desc IS NOT NULL')}
+  {_where(cfg, 'orders', f"platform_name IN ({_in(cfg.platforms)})", rng, 'tm_promotion_desc IS NOT NULL')}
 ),
 c1 AS (
   SELECT REGEXP_REPLACE(REGEXP_EXTRACT(part, '^([^:]+):省', 1), '[0-9]{{4}}年|[0-9]+月', '') AS coupon,
@@ -369,33 +369,32 @@ SELECT coupon, COUNT(1) AS cnt, SUM(saved) AS saved FROM c1 WHERE coupon IS NOT 
 
 def q_expense_day(cfg: Config, start: str, end: str) -> str:
     dt = "SUBSTR(CAST(date_time AS STRING), 1, 10)"
-    kw = " OR ".join(f"channel1 LIKE '%{k}%'" for k in cfg.scope.ad_channel_keywords)
-    known = _in(list(cfg.mc.channel_cols))
-    cols = [f"SUM(CASE WHEN channel2 = '{c}' THEN {N('spend')} ELSE 0.0 END) AS spend_{s}" for c, s in cfg.mc.channel_cols.items()]
+    kw = " OR ".join(f"channel1 LIKE '%{k}%'" for k in cfg.ad_channel_keywords)
+    known = _in(list(cfg.channel_cols))
+    cols = [f"SUM(CASE WHEN channel2 = '{c}' THEN {N('spend')} ELSE 0.0 END) AS spend_{s}" for c, s in cfg.channel_cols.items()]
     cols.append(f"SUM(CASE WHEN channel2 NOT IN ({known}) OR channel2 IS NULL THEN {N('spend')} ELSE 0.0 END) AS spend_other")
     return f"""SELECT {dt} AS dt, big_product_name, {(', ').join(cols)}
-FROM {cfg.mc.tables['expense']} {_where(cfg, 'expense', kw, f"{dt} BETWEEN '{start}' AND '{end}'")}
+FROM {cfg.tables['expense']} {_where(cfg, 'expense', kw, f"{dt} BETWEEN '{start}' AND '{end}'")}
 GROUP BY {dt}, big_product_name"""
 
 
 def q_gift_mapping(cfg: Config, start: str, end: str) -> str:
     return (f"SELECT final_code_combination, main_product_code, gift_product_code "
-            f"FROM {cfg.mc.tables['gift_mapping']} {_where(cfg, 'gift_mapping')}")
+            f"FROM {cfg.tables['gift_mapping']} {_where(cfg, 'gift_mapping')}")
 
 
 def q_products(cfg: Config, start: str, end: str) -> str:
-    sc = cfg.scope
     return (f"SELECT product_code, product_name, third_category, single_name, product_grading, product_cost, retail_price, "
-            f"deleted, brand, series, product_type, product_echelon, single_name_summary FROM {cfg.mc.tables['products']} "
-            f"{_where(cfg, 'products', f"brand IS NULL OR brand = '{sc.brand}'" if sc.brand else '')}")
+            f"deleted, brand, series, product_type, product_echelon, single_name_summary FROM {cfg.tables['products']} "
+            f"{_where(cfg, 'products', f"brand IS NULL OR brand = '{cfg.brand}'" if cfg.brand else '')}")
 
 
 def q_promotions(cfg: Config, start: str, end: str) -> str:
-    return f"SELECT * FROM {cfg.mc.tables['promotions']} {_where(cfg, 'promotions')}"
+    return f"SELECT * FROM {cfg.tables['promotions']} {_where(cfg, 'promotions')}"
 
 
 def q_live(cfg: Config, start: str, end: str) -> str:
-    return (f"SELECT live_date, goods_id, expert_name FROM {cfg.mc.tables['live']} "
+    return (f"SELECT live_date, goods_id, expert_name FROM {cfg.tables['live']} "
             f"{_where(cfg, 'live', f'SUBSTR(CAST(live_date AS STRING), 1, 10) BETWEEN ' + chr(39) + start + chr(39) + ' AND ' + chr(39) + end + chr(39))}")
 
 

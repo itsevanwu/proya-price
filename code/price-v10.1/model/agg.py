@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -43,8 +44,34 @@ def _num(df: pd.DataFrame, skip=()) -> pd.DataFrame:
     return df
 
 
-def load_tables(cfg: Config) -> dict:
+def apply_manifest(cfg, path, start=None, end=None, all_channels=False):
+    if not path.exists():
+        return
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    cfg.mc.tables = manifest.get("tables", cfg.mc.tables)
+    if manifest.get("schema_version") != 1:
+        return  # 历史 manifest 没有提供完整口径
+    settings = manifest["settings"]
+    scope = cfg.scope
+    scope.start = start or manifest["start"]
+    scope.end = end or manifest["end"]
+    if not manifest["start"] <= scope.start <= scope.end <= manifest["end"]:
+        raise ValueError("建模日期超出了本批 CSV 的取数范围")
+    channels = tuple(settings["model_channels"]) or None
+    if all_channels and channels:
+        raise ValueError("--all-channels 需要取数时设置 model_channels = []")
+    scope.model_channels = channels
+    scope.platforms = tuple(settings["platforms"])
+    scope.brand = settings["brand"]
+    scope.ad_channel_keywords = tuple(settings["ad_channel_keywords"])
+    cfg.product.sku_key = settings["rules"]["sku_key"]
+    cfg.feature.peak_quantile = settings["rules"]["peak_quantile"]
+    cfg.mc.channel_cols = settings["channel_cols"]
+
+
+def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dict:
     d = Path(cfg.source.data_dir)
+    apply_manifest(cfg, d / "manifest.json", start, end, all_channels)
     agg = {}
     for name in ["sku_day", "sku_attr", "code_day", "goods_map", "channel_counts", "checks", "expense_day", "platform_counts",
                  "refund_status_counts", "coupons", "products", "promotions", "live"]:
@@ -80,7 +107,7 @@ def load_tables(cfg: Config) -> dict:
         x = x[x["spend"].fillna(0) != 0]
         long.append(x.assign(channel2=ch))
     ex = pd.concat(long, ignore_index=True) if long else pd.DataFrame(columns=["dt", "big_product_name", "spend", "channel2"])
-    ex = ex.rename(columns={"dt": "date_time"}).assign(channel1="淘宝", point_map="")
+    ex = ex.rename(columns={"dt": "date_time"}).assign(channel1=cfg.scope.ad_channel_keywords[0], point_map="")
     tables = {
         "_agg": agg,
         "products": io_loaders.clean("products", agg["products"]),

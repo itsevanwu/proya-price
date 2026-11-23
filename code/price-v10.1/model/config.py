@@ -234,24 +234,8 @@ class ModelConfig:
 
 @dataclass
 class McConfig:
-    """MaxCompute 取数（fetch_mc.py / mc_sql.py）。表名、分区条件按实际情况填 [核对]。"""
-    tables: dict = field(default_factory=lambda: {
-        "gift_mapping": "proya_a.ods_feishu_mechanism_texture_gift",
-        "orders": "proj.order_sheet",        # 订单表
-        "erp_detail": "proj.erp_detail",     # ERP 明细；没有就设为 ""
-        "erp_main": "proj.erp_main",         # ERP Main；没有就设为 ""
-        "products": "proj.product_main",     # 产品主数据
-        "promotions": "proj.promotion",      # 活动排期
-        "expense": "proj.expense",           # 投放花费
-        "self_live": "proj.self_live",       # 自播订单；没有就设为 ""
-        "live": "proj.live_schedule",        # 达播排期；没有就设为 ""
-    })
-    # 每张表额外的 WHERE 条件，最常见的是分区，如 "ds = '20261108'"；不需要就留空 [核对]
-    # MaxCompute 默认禁止全表扫描分区表，分区表必须写分区条件
-    where: dict = field(default_factory=dict)
-    max_rows: int = 10000      # 每次查询结果上限
-    chunk: str = "month"       # 汇总查询的切块：month / half（半月）/ week
-    # channel2 / 达人 → 汇总表里的列名后缀
+    """汇总 CSV 的来源信息；无清单的旧数据沿用历史默认值。"""
+    tables: dict = field(default_factory=lambda: dict(erp_detail=True, erp_main=True, self_live=True))
     channel_cols: dict = field(default_factory=lambda: {"货架": "shelf", "自播": "self", "李佳琦": "ljq", "二梯队达播": "t2"})
 
 

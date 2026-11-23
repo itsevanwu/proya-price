@@ -1,0 +1,52 @@
+# 业务日期含首尾两天；命令行 --start、--end、--out 优先。路径相对当前工作目录。
+start = "2025-01-01"
+end = "2026-08-31"
+platforms = ["淘宝", "天猫"]
+model_channels = ["货架", "自播"]  # [] 表示所有成交渠道
+out = "./data_agg"
+brand = "Proya"
+ad_channel_keywords = ["天猫", "淘宝"]
+chunk = "month"  # month、half、week
+max_rows = 10000
+
+# 可选的 ERP、自播、达播表可以设为 ""。订单及 ERP 明细快照使用支付月分区。
+[tables]
+orders = "proya_a.tmp_wxf_mmm_orders_v101_refresh_20261115"
+erp_detail = "proya_a.tmp_wxf_mmm_erp_detail"
+erp_main = "proya_a.tmp_wxf_mmm_erp_main"
+products = "proya_dataworks_dev.tmp_standard_product_data"
+promotions = "proya_a.tmp_wxf_promo_activity_clean_20261109"
+expense = "proya_dataworks.ads_bly_multi_multi_promote_dbas_price_search_s_d"
+live = "proya_a.tmp_wxf_mmm_live"
+self_live = "proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d"
+gift_mapping = "proya_a.ods_feishu_mechanism_texture_gift"
+
+# 程序按每个实际查询块自动填写 YYYY-MM，包括结果超限后拆出的小块。
+[month_partitions]
+orders = "pm"
+erp_detail = "pm"
+
+# 固定快照分区与上面的业务起止日期独立。
+[snapshot_filters]
+expense = "ds = '20261015'"
+
+# 额外筛选条件按源表填写，例如 orders = "……"（MaxCompute SQL 条件）。
+[where]
+
+# 渠道名对应导出 CSV 的列后缀。模型从 manifest.json 读取。
+[channel_cols]
+"货架" = "shelf"
+"自播" = "self"
+"李佳琦" = "ljq"
+"二梯队达播" = "t2"
+
+# 影响 SQL 计算口径的配置
+[rules]
+sku_key = "single_name_summary"
+main_types = ["正装", "自组套装", "套装"]
+gift_types = ["赠品", "小样", "中样", "物料"]
+gift_code_prefixes = ["70"]
+default_commission_rate = 0.20
+platform_funded_keywords = []
+use_erp_platform_cost = true
+peak_quantile = 0.10

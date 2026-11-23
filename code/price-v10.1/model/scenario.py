@@ -196,7 +196,7 @@ def main(argv=None):
         tables = {k: (io_loaders.clean(k, v) if v is not None else None) for k, v in synth.generate(cfg)["tables"].items()}
     elif a.source == "agg":
         from . import agg
-        tables = agg.load_tables(cfg)
+        tables = agg.load_tables(cfg, start=cfg.scope.start, end=cfg.scope.end)
     else:
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)
