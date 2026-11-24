@@ -6,6 +6,13 @@
 
 ## 安装与运行
 
+### 2024–2025 正式训练与 2026 固定 / 双月滚动回测
+
+本次专用队列使用 `bash run_formal.sh start`，用 `status` 查看当前进度、`watch` 持续刷新。
+完整命令、口径、恢复方式及产物说明见 [运行记录](../../../runs/README.md)。
+该入口只用训练期拟合分组、变换和模型，显式向后延伸训练末段趋势；不使用下文旧 `backtest`
+入口的全期特征加 holdout 方式。固定回测为 2026 年 1–9 月，滚动回测为 1–2、3–4、5–6、7–8 月。
+
 ### A10 服务器（8 vCPU / 30 GiB RAM / 22.5 GiB VRAM）
 
 已提供专用入口 [run_a10.sh](../run_a10.sh) 和 [requirements-cuda.txt](../requirements-cuda.txt)。依赖由你在服务器安装；脚本本身不安装、不下载。建议把仓库和虚拟环境都放在 `/mnt/workspace`。

@@ -112,11 +112,23 @@ def evaluate(draws: np.ndarray, P, test: np.ndarray, naive: np.ndarray) -> dict:
     return dict(summary=summ, daily=daily, acts=acts)
 
 
-def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: bool) -> dict:
+def window_end(cutoff, horizon_days=61, horizon_months=None):
+    cut = pd.Timestamp(cutoff)
+    if horizon_months is not None:
+        if horizon_months < 1 or not cut.is_month_end:
+            raise ValueError("按月回测需要正整数月数，且训练切点必须是月末")
+        return cut + pd.offsets.MonthEnd(horizon_months)
+    if horizon_days < 1:
+        raise ValueError("回测天数必须为正整数")
+    return cut + pd.Timedelta(days=horizon_days)
+
+
+def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: bool,
+             horizon_months=None) -> dict:
     from . import model
     cfg = copy.deepcopy(cfg0)
     cut = pd.Timestamp(cutoff)
-    end = min(cut + pd.Timedelta(days=horizon_days), pd.Timestamp(cfg0.scope.end))
+    end = min(window_end(cut, horizon_days, horizon_months), pd.Timestamp(cfg0.scope.end))
     cfg.scope.end = end.strftime("%Y-%m-%d")
     pre = preprocess.build(tables, cfg)
     P = features.build(pre, tables, cfg)
@@ -149,7 +161,9 @@ def main(argv=None):
     ap.add_argument("--out", default=BACKTEST_RESULT_DIR)
     ap.add_argument("--cutoffs", default="2025-12-31,2026-03-31,2026-06-30",
                     help="训练截至日，逗号分隔；每个切点之后 horizon-days 天为测试期")
-    ap.add_argument("--horizon-days", type=int, default=61)
+    horizon = ap.add_mutually_exclusive_group()
+    horizon.add_argument("--horizon-days", type=int, default=61)
+    horizon.add_argument("--horizon-months", type=int, help="按自然月回测；cutoffs 必须为月末")
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--spec", choices=["v10", "v9", "v8", "v7"], default="v10", help="v10 默认；v9 / v8 / v7 为旧设定（对比用）")
     ap.add_argument("--media-scale", choices=["units", "spend", "none"], help="广告花费按单元规模换算：units（默认）/ spend / none（v9）")
@@ -217,7 +231,7 @@ def main(argv=None):
 
     summ, daily, acts = [], [], []
     for cut in [c.strip() for c in a.cutoffs.split(",") if c.strip()]:
-        ev = run_fold(tables, cfg, cut, a.horizon_days, a.quick)
+        ev = run_fold(tables, cfg, cut, a.horizon_days, a.quick, a.horizon_months)
         s = ev["summary"]
         summ.append(s)
         daily.append(ev["daily"].assign(cutoff=cut))

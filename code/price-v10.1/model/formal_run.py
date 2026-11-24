@@ -1,0 +1,361 @@
+"""正式训练队列及文件进度监控。运行参数、模型恢复文件和结果归档在专用分支。"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import gzip
+import hashlib
+import importlib.metadata
+import json
+import os
+from pathlib import Path
+import pickle
+import subprocess
+import sys
+import time
+
+from . import runtime
+
+BRANCH = "codex/formal-2024-2025-backtest-2026"
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124"
+FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
+         ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    temp.replace(path)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def checkpoint_save(folder, model, panel, cfg):
+    """每个 Git 对象小于 45 MiB，同时保留完整可恢复模型。"""
+    folder = Path(folder)
+    temporary = folder / "checkpoint.tmp"
+    with gzip.open(temporary, "wb", compresslevel=3) as f:
+        pickle.dump((model, panel, cfg), f, protocol=pickle.HIGHEST_PROTOCOL)
+    parts = []
+    with temporary.open("rb") as f:
+        for i in range(10000):
+            data = f.read(45 * 1024 ** 2)
+            if not data:
+                break
+            p = folder / f"checkpoint.pkl.gz.part{i:03d}"
+            p.write_bytes(data)
+            parts.append({"file": p.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    temporary.unlink()
+    write_json(folder / "checkpoint.json", {"format": "gzip-pickle-shards-v1", "parts": parts})
+
+
+def checkpoint_load(folder):
+    folder = Path(folder)
+    meta = json.loads((folder / "checkpoint.json").read_text())
+    temp = folder / "restore.tmp"
+    try:
+        with temp.open("wb") as out:
+            for part in meta["parts"]:
+                p = folder / part["file"]
+                if digest(p) != part["sha256"]:
+                    raise ValueError(f"模型文件校验失败：{p.name}")
+                with p.open("rb") as f:
+                    for block in iter(lambda: f.read(1024 * 1024), b""):
+                        out.write(block)
+        with gzip.open(temp, "rb") as f:
+            return pickle.load(f)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def diagnostics(mmm):
+    import arviz as az
+    import numpy as np
+    post = mmm.inference_data.posterior
+    rhat = az.rhat(post)
+    ess = az.ess(post, method="bulk")
+    # 常数确定性参数没有有效 R-hat，诊断只纳入具有后验方差的参数。
+    rows = []
+    for name in rhat.data_vars:
+        varying = np.asarray(post[name].std(dim=("chain", "draw"))) > 1e-10
+        values = np.asarray(rhat[name])[varying]
+        eff = np.asarray(ess[name])[varying]
+        if values.size:
+            rows.append({"parameter": name,
+                         "rhat_max": float(np.max(values)) if np.isfinite(values).all() else None,
+                         "ess_bulk_min": float(np.min(eff)) if np.isfinite(eff).all() else None})
+    valid = bool(rows) and all(x["rhat_max"] is not None for x in rows)
+    max_rhat = max(x["rhat_max"] for x in rows) if valid else None
+    divergent = None
+    for group in mmm.inference_data.groups():
+        ds = getattr(mmm.inference_data, group)
+        for key in ("diverging", "has_divergence", "divergence"):
+            if key in ds:
+                divergent = int(np.asarray(ds[key]).sum())
+    return {"rhat_max": max_rhat, "divergences": divergent,
+            "passed": valid and max_rhat <= 1.05 and (divergent is None or divergent == 0), "parameters": rows}
+
+
+def worker(a):
+    import numpy as np
+    import pandas as pd
+    from . import agg, features, forecasting, model, preprocess
+    from .config import Config, apply_spec
+    folder = a.out / "models" / a.worker_cutoff
+    folder.mkdir(parents=True, exist_ok=True)
+    def stage(name):
+        print(f"[{now()}] {a.worker_cutoff} {name}", flush=True)
+        write_json(folder / "stage.json", {"cutoff": a.worker_cutoff, "stage": name, "updated_at": now()})
+    stage("读取输入")
+    cfg = apply_spec(Config(), "v10")
+    cfg.runtime = runtime.options(a)
+    runtime.initialize(cfg)
+    cfg.source.data_dir = str(a.data_dir)
+    tables = agg.load_tables(cfg, start="2024-01-01", end=a.worker_end, all_channels=True)
+    cfg.scope.end = a.worker_cutoff
+    if (folder / "checkpoint.json").exists():
+        stage("恢复已保存模型")
+        mmm, training, cfg = checkpoint_load(folder)
+    else:
+        stage("训练期预处理")
+        pre = preprocess.build(tables, cfg)
+        training = features.build(pre, tables, cfg)
+        training.sku_map.to_csv(folder / "training_sku_map.csv", index=False)
+        stage("MCMC 采样")
+        mmm, _ = model.fit(training, cfg, quick=a.quick)
+        stage("保存模型恢复文件")
+        checkpoint_save(folder, mmm, training, cfg)
+    stage("收敛诊断")
+    diagnostic = diagnostics(mmm)
+    write_json(folder / "diagnostics.json", diagnostic)
+    if not diagnostic["passed"] and not a.quick:
+        raise RuntimeError(f"收敛检查未通过：R-hat={diagnostic['rhat_max']}，发散数={diagnostic['divergences']}")
+    stage("预测公式对账")
+    verified = forecasting.verify_prediction(mmm, training, cfg)
+    write_json(folder / "prediction_verification.json", verified)
+    stage("构造测试期已知输入")
+    panel, coverage, unmatched = forecasting.build_prediction_panel(tables, training, cfg, a.worker_end)
+    unmatched.to_csv(folder / "unmodeled_skus.csv", index=False)
+    stage("分批生成预测分布")
+    draws = forecasting.forecast_draws(mmm, training, panel, cfg, seed=7)
+    n = len(training.dates)
+    dates = panel.dates[n:]
+    actual = panel.money["units"][:, n:]
+    coverage["modeled_actual"] = panel.money["units"].sum(axis=0)
+    denominator = coverage.modeled_actual + coverage.unmodeled_actual
+    coverage["coverage_share"] = coverage.modeled_actual.div(denominator.where(denominator.gt(0)))
+    naive = np.broadcast_to(training.money["units"][:, -28:].mean(1, keepdims=True), actual.shape)
+    daily, unit_daily, monthly, scores = forecasting.summarize(draws, actual, dates, panel.units, naive)
+    for name, df in [("daily", daily), ("unit_daily", unit_daily), ("monthly", monthly),
+                     ("coverage", coverage.iloc[n:])]:
+        df.to_csv(folder / f"{name}.csv", index=False)
+    # 第一折与固定回测共享相同模型、样本和预测值。
+    if a.worker_cutoff == "2025-12-31":
+        keep = dates <= pd.Timestamp("2026-02-28")
+        d, u, m, s = forecasting.summarize(draws[:, :, keep], actual[:, keep], dates[keep], panel.units, naive[:, keep])
+        for name, df in [("first_daily", d), ("first_unit_daily", u), ("first_monthly", m)]:
+            df.to_csv(folder / f"{name}.csv", index=False)
+    stage("活动窗口评分")
+    from .counterfactual import AGG, activity_masks
+    meta = panel.act_meta.drop_duplicates("act_id").set_index("act_id")
+    masks = activity_masks(panel)
+    windows = [("", pd.Timestamp(a.worker_end))]
+    if a.worker_cutoff == "2025-12-31":
+        windows.append(("first_", pd.Timestamp("2026-02-28")))
+    for prefix, last in windows:
+        rows = []
+        for aid, (mask, _) in masks.items():
+            mask = mask[:, n:] & (dates <= last)[None, :]
+            if aid in AGG or not mask.any():
+                continue
+            samples = draws[:, mask].sum(axis=1, dtype=np.float64)
+            a_units = float(actual[mask].sum())
+            rows.append(dict(act_id=aid, act_name=str(meta.loc[aid, "act_name"]), actual=a_units,
+                             pred_mean=float(samples.mean()), pred_p10=float(np.quantile(samples, .1)),
+                             pred_p90=float(np.quantile(samples, .9)),
+                             err_pct=float(samples.mean() / a_units - 1) if a_units else None))
+        pd.DataFrame(rows).to_csv(folder / f"{prefix}activity.csv", index=False)
+    write_json(folder / "complete.json", {"cutoff": a.worker_cutoff, "test_end": a.worker_end,
+                                          "train_days": n, "units": panel.units, "metrics": scores,
+                                          "diagnostics_passed": diagnostic["passed"], "quick": a.quick,
+                                          "completed_at": now()})
+    stage("本次拟合与预测完成")
+
+
+def collect(root):
+    import shutil
+    import pandas as pd
+    from .forecasting import metrics
+    base = root / "models/2025-12-31"
+    fixed = root / "fixed"
+    rolling = root / "rolling"
+    fixed.mkdir(exist_ok=True)
+    rolling.mkdir(exist_ok=True)
+    for name in ["daily", "unit_daily", "monthly", "activity", "coverage"]:
+        shutil.copyfile(base / f"{name}.csv", fixed / f"{name}.csv")
+    for name in ["daily", "unit_daily", "monthly"]:
+        frames = [pd.read_csv(base / f"first_{name}.csv").assign(cutoff="2025-12-31")]
+        for cutoff, _ in FOLDS[1:]:
+            frames.append(pd.read_csv(root / "models" / cutoff / f"{name}.csv").assign(cutoff=cutoff))
+        pd.concat(frames, ignore_index=True).to_csv(rolling / f"{name}.csv", index=False)
+    for name in ["activity", "coverage"]:
+        frames = []
+        for cutoff, _ in FOLDS:
+            prefix = "first_" if cutoff == FOLDS[0][0] and name == "activity" else ""
+            p = root / "models" / cutoff / f"{prefix}{name}.csv"
+            if p.stat().st_size > 1:
+                frame = pd.read_csv(p)
+                if cutoff == FOLDS[0][0] and "date" in frame:
+                    frame = frame[frame.date <= "2026-02-28"]
+                frames.append(frame.assign(cutoff=cutoff))
+        if frames:
+            pd.concat(frames, ignore_index=True).to_csv(rolling / f"{name}.csv", index=False)
+    d = pd.read_csv(fixed / "daily.csv", parse_dates=["date"])
+    u = pd.read_csv(fixed / "unit_daily.csv", parse_dates=["date"])
+    rd = pd.read_csv(rolling / "daily.csv", parse_dates=["date"])
+    ru = pd.read_csv(rolling / "unit_daily.csv", parse_dates=["date"])
+    assert len(d) == 273 and len(rd) == 243 and not rd.date.duplicated().any()
+    assert pd.DatetimeIndex(rd.date).equals(pd.date_range("2026-01-01", "2026-08-31"))
+    common = d.date <= "2026-08-31"
+    scores = {"fixed_jan_sep": metrics(d, u), "fixed_jan_aug": metrics(d[common], u[u.date <= "2026-08-31"]),
+              "rolling_jan_aug": metrics(rd, ru)}
+    write_json(root / "comparison.json", scores)
+    from .validation_report import build
+    build(root)
+
+
+def gpu_status():
+    try:
+        return subprocess.check_output(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+                                        "--format=csv,noheader,nounits"], text=True, timeout=5).strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+
+
+def status(root):
+    p = Path(root) / "progress.json"
+    if not p.exists():
+        return {"state": "not_started", "out": str(root)}
+    value = json.loads(p.read_text())
+    heartbeat = datetime.fromisoformat(value["updated_at"])
+    value["heartbeat_age_seconds"] = round((datetime.now(timezone.utc) - heartbeat).total_seconds())
+    if value.get("state") == "running":
+        try:
+            os.kill(value["pid"], 0)
+        except ProcessLookupError:
+            value["observed_state"] = "interrupted"
+        except PermissionError:
+            value["observed_state"] = "process_not_accessible"
+    return value
+
+
+def supervisor(a):
+    import fcntl
+    root = a.out
+    root.mkdir(parents=True, exist_ok=True)
+    lock = (root / "run.lock").open("w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if git("branch", "--show-current") != BRANCH:
+        raise RuntimeError(f"正式运行必须检出分支 {BRANCH}")
+    inputs = {p.name: digest(p) for p in sorted(a.data_dir.iterdir()) if p.is_file()}
+    code = {str(p.relative_to(ROOT)): digest(p) for p in sorted(Path(__file__).parent.glob("*.py"))}
+    packages = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions()}
+    identity = {"input_sha256": inputs, "source_sha256": code, "quick": a.quick,
+                "mcmc": [4, 1000, 1000, 1000], "seed": 7, "scope": "all_channels",
+                "runtime": vars(runtime.options(a)), "packages": packages}
+    signature = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    manifest_path = root / "run_manifest.json"
+    if manifest_path.exists():
+        if json.loads(manifest_path.read_text())["signature"] != signature:
+            raise RuntimeError("已有运行的代码、输入或参数不同；请使用新的输出目录")
+    else:
+        write_json(manifest_path, {**identity, "signature": signature, "branch": BRANCH,
+                                   "code_commit": git("rev-parse", "HEAD"), "python": sys.executable,
+                                   "folds": FOLDS, "created_at": now()})
+    start = time.time()
+    progress = {"state": "running", "pid": os.getpid(), "branch": BRANCH, "started_at": now(),
+                "total_fits": 4, "completed_fits": 0, "mcmc_steps": "见 Meridian 日志；不推算采样百分比"}
+    def publish(**values):
+        progress.update(values, updated_at=now(), elapsed_seconds=round(time.time() - start), gpu=gpu_status())
+        write_json(root / "progress.json", progress)
+    try:
+        for i, (cutoff, end) in enumerate(FOLDS):
+            folder = root / "models" / cutoff
+            folder.mkdir(parents=True, exist_ok=True)
+            if (folder / "complete.json").exists():
+                completed = json.loads((folder / "complete.json").read_text())
+                if completed["quick"] != a.quick or completed["test_end"] != end:
+                    raise RuntimeError("已完成折的参数不同")
+                publish(completed_fits=i + 1, stage="复用已完成结果", cutoff=cutoff)
+                continue
+            log = folder / "worker.log"
+            args = [sys.executable, "-u", "-m", "model.formal_run", "worker", "--out", str(root),
+                    "--data-dir", str(a.data_dir), "--worker-cutoff", cutoff, "--worker-end", end,
+                    "--device", a.device, "--precision", a.precision, "--work-dir", str(a.work_dir)]
+            if a.quick:
+                args.append("--quick")
+            publish(stage="启动拟合", cutoff=cutoff, test_end=end, completed_fits=i)
+            with log.open("a") as f:
+                process = subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT)
+                while process.poll() is None:
+                    stage_path = folder / "stage.json"
+                    step = json.loads(stage_path.read_text()).get("stage") if stage_path.exists() else "启动拟合"
+                    tail = log.read_text(errors="replace").splitlines()[-4:]
+                    publish(stage=step, worker_pid=process.pid, recent_log=tail)
+                    time.sleep(10)
+            if process.returncode:
+                raise RuntimeError(f"训练截止 {cutoff} 的任务退出 {process.returncode}；详见 {log}")
+            publish(completed_fits=i + 1, stage="本折完成")
+        publish(stage="汇总两种回测并生成报告")
+        collect(root)
+        publish(state="complete", stage="完成", report=str(root / "report.html"))
+    except BaseException as exc:
+        publish(state="failed", stage="停止并保留诊断", error=str(exc))
+        raise
+    finally:
+        lock.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("action", choices=["run", "worker", "status", "watch"], nargs="?", default="run")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
+    ap.add_argument("--worker-cutoff")
+    ap.add_argument("--worker-end")
+    ap.add_argument("--quick", action="store_true")
+    runtime.add_arguments(ap)
+    a = ap.parse_args()
+    if a.action in ("status", "watch"):
+        while True:
+            print(json.dumps(status(a.out), ensure_ascii=False, indent=2), flush=True)
+            if a.action == "status":
+                return
+            time.sleep(10)
+    else:
+        runtime.configure_environment(runtime.options(a))
+        if a.action == "worker":
+            worker(a)
+        else:
+            supervisor(a)
+
+
+if __name__ == "__main__":
+    main()

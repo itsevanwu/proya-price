@@ -38,6 +38,7 @@ class Panel:
     live_vars: list = field(default_factory=list)
     live_spend: dict = field(default_factory=dict)  # expert -> (G,T) 达播渠道花费（计入达播活动成本）
     cfg: Config = field(repr=False, default=None)
+    training_treatments: np.ndarray | None = field(repr=False, default=None)
 
     def treatments(self, xd: dict | None = None):
         """生成 non-media treatments，(G,T,N) 和名称。xd：反事实时替换的变量（键同 self.x）。"""
@@ -49,7 +50,10 @@ class Panel:
                                use_sq=fc.use_squared_depth, use_cross=fc.use_cross,
                                extra={k: x[k] for k in self.live_vars})
         names = [k for k in d if fc.use_gift or k != "x_gift"]
-        return np.stack([d[k] for k in names], axis=-1), names
+        values = np.stack([d[k] for k in names], axis=-1)
+        if self.training_treatments is not None and xd is None:
+            values[:, :self.training_treatments.shape[1]] = self.training_treatments
+        return values, names
 
 
 def _grid(df: pd.DataFrame, units: list, dates, col: str) -> np.ndarray:
@@ -112,7 +116,7 @@ def _quantity_quantile(values: np.ndarray, quantities: np.ndarray, quantile: flo
 
 
 def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, dates, mean: dict, cfg: Config,
-                sku_peak: pd.DataFrame | None = None) -> dict:
+                sku_peak: pd.DataFrame | None = None, fitted_gap: dict | None = None) -> dict:
     """两阶段峰值：单元×日 内单件到手价/零售价 的低分位。
     第一阶段（规范到手价）用 sales（订单表 total_amount 分摊），第二阶段（极限到手价）用 paid（ERP share_amount 分摊）。
     件数不足的日子：峰值 = 平均值 − 该单元常见差距（有效日差距的 45 天滚动中位数）。"""
@@ -150,8 +154,10 @@ def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, 
     m2 = mean["price_ratio"] - mean["order_rate"]
     out = {}
     for name, pk, mn in (("p1", p1, m1), ("p2", p2, m2)):
-        gap = np.where(ok, mn - pk, np.nan)
-        gap = _roll(gap, 45, 3, "median")
+        if fitted_gap is None:
+            gap = _roll(np.where(ok, mn - pk, np.nan), 45, 3, "median")
+        else:
+            gap = fitted_gap[name][:, None]
         out[name] = np.where(ok, pk, mn - np.nan_to_num(gap))
     return {"price_ratio": out["p1"], "order_rate": out["p1"] - out["p2"], "gift_rate": mean["gift_rate"],
             "_ok_share": float(ok[np.isfinite(m1)].mean()) if np.isfinite(m1).any() else 0.0}
@@ -269,9 +275,9 @@ def _adstock(x: np.ndarray, decay: float) -> np.ndarray:
     return out
 
 
-def build(pre: dict, tables: dict, cfg: Config) -> Panel:
+def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> Panel:
     dates = pre["dates"]
-    tiers = sparse_units(pre, cfg)
+    tiers = sparse_units(pre, cfg) if fitted is None else pre["tiers"].copy()
     sku_map = tiers[["sku", "unit", "tier", "series", "third_category", "paid_total"]]
     # 按名称排序：Meridian 内部按 geo 名称排序，两边顺序必须一致
     units = sorted(tiers["unit"].unique().tolist())
@@ -325,7 +331,9 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
             active |= v > 0
     live_vars = sorted(live_vars)
     b = cfg.baseline
-    if b.method == "code_price" and pre.get("code_day") is not None and len(pre["code_day"]):
+    if fitted is not None:
+        normal = np.zeros((G, T), dtype=bool)
+    elif b.method == "code_price" and pre.get("code_day") is not None and len(pre["code_day"]):
         normal = code_price_days(pre["code_day"], sku_map, units, dates, b, pre["log"])
     elif b.method in ("code_price", "top_price"):
         if b.method == "code_price":
@@ -337,12 +345,24 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
 
     # 平均成交口径（利润用）与建模口径（默认两阶段峰值）
     ratios_mean = ratios
-    base_mean = reference_baseline(ratios_mean, normal, cfg)
+    def baseline(values, previous):
+        return (reference_baseline(values, normal, cfg) if fitted is None else
+                {k: np.broadcast_to(previous[k][:, -1:], (G, T)).copy() for k in values})
+    base_mean = baseline(ratios_mean, fitted.base_mean if fitted is not None else None)
     if fc.depth_measure == "peak":
-        pk = peak_ratios(pre["items"], sku_map, units, dates, ratios_mean, cfg, sku_peak=pre.get("sku_peak"))
+        gaps = None
+        if fitted is not None:
+            gaps = {
+                "p1": np.nanmedian((fitted.ratios_mean["price_ratio"] - fitted.ratios["price_ratio"])[:, -45:], axis=1),
+                "p2": np.nanmedian((fitted.ratios_mean["price_ratio"] - fitted.ratios_mean["order_rate"] -
+                                    fitted.ratios["price_ratio"] + fitted.ratios["order_rate"])[:, -45:], axis=1),
+            }
+            gaps = {k: np.nan_to_num(v) for k, v in gaps.items()}
+        pk = peak_ratios(pre["items"], sku_map, units, dates, ratios_mean, cfg,
+                         sku_peak=pre.get("sku_peak"), fitted_gap=gaps)
         pre["log"]["peak_days_with_enough_items"] = round(pk.pop("_ok_share"), 4)
         ratios = {k: np.where(np.isfinite(ratios_mean["price_ratio"]), v, np.nan) for k, v in pk.items()}
-        base = reference_baseline(ratios, normal, cfg)
+        base = baseline(ratios, fitted.base if fitted is not None else None)
     else:
         base = base_mean
 
@@ -356,12 +376,13 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
     dp = (x["x_price"] + x["x_order"]).ravel()
     dm = (xm["x_price"] + xm["x_order"]).ravel()
     sel = np.abs(dp) > 0.01
-    pass_through = float((dp[sel] @ dm[sel]) / (dp[sel] @ dp[sel])) if sel.sum() > 30 else 1.0
+    pass_through = (fitted.pass_through if fitted is not None else
+                    (float((dp[sel] @ dm[sel]) / (dp[sel] @ dp[sel])) if sel.sum() > 30 else 1.0))
     pre["log"]["pass_through_peak_to_mean"] = round(pass_through, 3)
 
     ucat = (sku_map.sort_values("paid_total", ascending=False).drop_duplicates("unit")
             .set_index("unit")["third_category"].reindex(units).fillna("未知").to_numpy())
-    weights = money["units"].mean(axis=1) + 1e-6
+    weights = money["units"].mean(axis=1) + 1e-6 if fitted is None else fitted.weights.copy()
 
     # 控制变量
     ctrl, cn = [], []
@@ -393,14 +414,14 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
         for _, r in evs.iterrows():
             in_ev |= (dates >= r["start"]) & (dates <= r["end"])
         pk = set()
-        if fc.peak_ratio and fc.peak_ratio > 0:
+        if fitted is None and fc.peak_ratio and fc.peak_ratio > 0:
             tot = pd.Series(money["units"].sum(axis=0))
             med = tot.rolling(29, center=True, min_periods=7).median()
             ratio = (tot / med.where(med > 0)).to_numpy()
             cand = np.nonzero(in_ev & (np.nan_to_num(ratio) >= fc.peak_ratio))[0]
             cand = cand[np.argsort(-ratio[cand])][:fc.peak_max_days]
             pk |= {int(t) for t in cand}
-        for d in fc.peak_days:
+        for d in (() if fitted is not None else fc.peak_days):
             t = np.nonzero(dates == pd.Timestamp(d))[0]
             if len(t):
                 pk.add(int(t[0]))
@@ -495,8 +516,33 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
                 meta.loc[meta["act_id"] == aid, "live_spend"] = float(live_spend[e][gi, ti].sum())
     meta["fixed_cost"] = meta["fixed_cost"].fillna(0.0) + meta["live_spend"]
 
+    if fitted is not None:
+        if units != fitted.units or not dates[:len(fitted.dates)].equals(fitted.dates):
+            raise ValueError("预测面板必须保留训练期的单元顺序和完整日期前缀")
+        n = len(fitted.dates)
+        live_x = {k: x.get(k, np.zeros((G, T))) for k in fitted.live_vars}
+        x = {k: v for k, v in x.items() if k in PROMO_KEYS}
+        x.update(live_x)
+        live_vars = list(fitted.live_vars)
+        index = {k: i for i, k in enumerate(cn)}
+        controls = np.stack([controls[:, :, index[k]] if k in index else np.zeros((G, T))
+                             for k in fitted.control_names], axis=-1)
+        cn = list(fitted.control_names)
+        index = {k: i for i, k in enumerate(chans)}
+        media = np.stack([media[:, :, index[k]] if k in index else np.zeros((G, T))
+                          for k in fitted.media_names], axis=-1)
+        chans = list(fitted.media_names)
+        for current, previous in [(money, fitted.money), (ratios, fitted.ratios), (base, fitted.base),
+                                  (ratios_mean, fitted.ratios_mean), (base_mean, fitted.base_mean), (x, fitted.x)]:
+            for k in current:
+                current[k][:, :n] = previous[k]
+        controls[:, :n] = fitted.controls
+        media[:, :n] = fitted.media
+        normal[:, :n] = fitted.normal_mask
+
     return Panel(units=units, dates=dates, money=money, ratios=ratios, base=base, x=x, act_unit=au,
                  ratios_mean=ratios_mean, base_mean=base_mean, pass_through=pass_through,
                  act_meta=meta, normal_mask=normal, groups=ucat, weights=weights,
                  controls=controls, control_names=cn, media=media, media_names=chans, sku_map=sku_map,
-                 live_vars=live_vars, live_spend=live_spend, cfg=cfg)
+                 live_vars=live_vars, live_spend=live_spend, cfg=cfg,
+                 training_treatments=None if fitted is None else fitted.treatments()[0].copy())

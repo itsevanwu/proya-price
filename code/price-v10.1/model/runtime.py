@@ -64,6 +64,7 @@ def configure_environment(r):
     os.environ.setdefault("TF_FORCE_GPU_ALLOW_GROWTH", "true")
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     os.environ.setdefault("MERIDIAN_BACKEND", "jax")
+    os.environ.setdefault("JAX_DEFAULT_MATMUL_PRECISION", "highest")
     if r.device == "cuda" and os.environ["MERIDIAN_BACKEND"] != "jax":
         raise RuntimeError("CUDA 入口要求 MERIDIAN_BACKEND=jax，请移除旧的 TensorFlow 后端配置")
     os.environ["MERIDIAN_ENABLE_JAX_X64"] = "true" if r.precision == "float64" else "false"
