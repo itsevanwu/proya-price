@@ -134,7 +134,8 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     if log.get("peak_days"):
         add("平台爆发日变量", f"{len(log['peak_days'])} 天", True, "、".join(log["peak_days"]))
     if cfg.feature.event_split != "node":
-        ev_rows = pre["act_meta"][(pre["act_meta"]["kind"] == "calendar") & pre["act_meta"]["is_event"].fillna(False).astype(bool)]
+        meta = pre["act_meta"]
+        ev_rows = meta[meta["kind"].isin(["calendar", "platform"]) & meta["is_event"].fillna(False).astype(bool)]
         for _, r in ev_rows.sort_values("start").iterrows():
             add(f"大促行：{r['act_name']}", f"{pd.Timestamp(r['start']):%Y-%m-%d} ~ {pd.Timestamp(r['end']):%Y-%m-%d}", True,
                 "核对是否覆盖预热/预售；不够早时用 event_lead_days 往前延")

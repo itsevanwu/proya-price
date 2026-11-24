@@ -4,7 +4,7 @@
 
 ### MaxCompute Tables
 
-本机可用 `odpscmd` 查表。[项目取数配置](../price-strategy/proya-mmm-v10.1/proya_mmm/config.py)
+本机可用 `odpscmd` 查表。[项目取数配置](code/price-v10.1/data_fetch/config.toml)
 
 | 数据      | 项目使用的 MC 表                                                             |
 | ------- | ---------------------------------------------------------------------- |
@@ -14,12 +14,13 @@
 | 产品主数据   | `proya_dataworks_dev.tmp_standard_product_data`                        |
 | DBAS 投放 | `proya_dataworks.ads_bly_multi_multi_promote_dbas_price_search_s_d`    |
 | 自播订单    | `proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d` |
+| 渠道活动排期（清洗后） | `proya_a.tmp_wxf_promo_activity_clean_2024_2026` |
 
 ### Feishu Reference Sheets and Schedules
 
 - **含赠质地表**：《历史机制套组规范命名底表》有两个相关页签。先看「质地」确认套组主品，再对照「质地+含赠」核对含赠品的完整组合。[主品质地页](https://g2bk4e3ep5.feishu.cn/wiki/IG0Dw7RHTivCRXk2XoycXtdfn4c?sheet=xlO0XY) · [质地+含赠页](https://g2bk4e3ep5.feishu.cn/wiki/IG0Dw7RHTivCRXk2XoycXtdfn4c?sheet=LbLPRY)
 - **达人专场排期**：《天猫达人直播销售汇总（禁对外）》的「24年_销售汇总」可核对直播日期、成交区间、达人和商品。对应 MC 表为 `proya_a.ods_tmall_influencer_live_sales_2024`，达播排期表为 `proya_a.tmp_wxf_mmm_live`。[飞书销售汇总](https://g2bk4e3ep5.feishu.cn/wiki/Mn2ZwTI8WiYjRAkv60HcclPEn5O)
-- **渠道活动排期**： 2025 年和 2026 年两份原表。项目清洗后使用 `proya_a.tmp_wxf_promo_activity_clean_20261109`。[2025 年渠道活动排期记录表](https://g2bk4e3ep5.feishu.cn/wiki/TqZMwxjVsidFURkjQS2cb75Tnfe) · [2026 年渠道活动排期记录表（副本）](https://g2bk4e3ep5.feishu.cn/wiki/X1u8wigvViHLgAkfqHIc47YTnFg)
+- **渠道活动排期**：2024 年三渠道新增 144 条，2025–2026 年沿用原表 750 条。当前模型读取天猫店铺的可用活动，平台节点用于大促控制变量。2024 年的 `calendar_tier` 是每日汇总档位，`source_cell` 可回查原格，`clean_action='待核'` 可查出待确认记录。[2024 年活动节奏概览](https://g2bk4e3ep5.feishu.cn/wiki/R7BCwiJKXiw12dkr144cAS6knxc?sheet=0gOZNR) · [2025 年渠道活动排期记录表](https://g2bk4e3ep5.feishu.cn/wiki/TqZMwxjVsidFURkjQS2cb75Tnfe) · [2026 年渠道活动排期记录表（副本）](https://g2bk4e3ep5.feishu.cn/wiki/X1u8wigvViHLgAkfqHIc47YTnFg)
 ## To-Do List
 
 - [ ] 整理数据接口标准（pull data 和 data check）。

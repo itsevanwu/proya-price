@@ -327,18 +327,37 @@ def promo_activities(promos: pd.DataFrame, sku_attr: pd.DataFrame, cfg: Config, 
     p = promos.copy()
     log["promo_rows_raw"] = len(p)
     scope = p[PROMO_SCOPE_COL].fillna("")
-    p = p[scope.str.contains("|".join(cfg.scope.promo_channel_keywords))]
-    p = p[~p["状态"].fillna("").str.contains("取消")]
+    channel_match = scope.str.contains("|".join(cfg.scope.promo_channel_keywords))
+    action = p.get("clean_action", pd.Series("", index=p.index)).fillna("").str.strip()
+    source_channel = p.get("source_channel", pd.Series("", index=p.index)).fillna("").str.strip()
+    p["calendar_2024"] = source_channel.ne("")
+    p["platform_node"] = action.eq("大促标记")
+    p["product_scope"] = p.get("product_scope", pd.Series("", index=p.index)).fillna("").str.strip()
+    legacy_or_kept = action.eq("") | (action.eq("保留") & scope.str.contains("天猫旗舰店", regex=False))
+    allowed = (
+        ~p["calendar_2024"] & (legacy_or_kept | p["platform_node"])
+        | source_channel.eq("天猫店铺") & action.eq("保留") & p["product_scope"].isin(["all", "sku", "series"])
+    )
+    p = p[channel_match & allowed & ~p["状态"].fillna("").str.contains("取消")].copy()
     log["promo_rows_taobao"] = len(p)
     p["start"] = pd.to_datetime(p["开始日期"], errors="coerce")
     p["end"] = pd.to_datetime(p["结束日期"], errors="coerce")
     p = p.dropna(subset=["start", "end"])
+    in_window = (p["start"] <= pd.Timestamp(cfg.scope.end)) & (p["end"] >= pd.Timestamp(cfg.scope.start))
+    p = p[(p["start"] <= p["end"]) & (~p["calendar_2024"] | in_window)].copy()
     p["act_id"] = p["序号"].fillna(pd.Series(range(len(p)), index=p.index).astype(str))
     p["act_name"] = p["活动名称"].fillna(p["优惠规则"].fillna("") + " " + p["开始日期"])
+    if "activity_name_clean" in p:
+        use_clean_name = p["calendar_2024"] & p["activity_name_clean"].fillna("").ne("")
+        p.loc[use_clean_name, "act_name"] = p.loc[use_clean_name, "activity_name_clean"]
     p["is_event"] = p["act_name"].apply(lambda s: any(k in s for k in cfg.feature.event_keywords)) & p["系列线"].isna()
+    p["is_event"] |= p["platform_node"]
     rows = []
-    for _, r in p.iterrows():
-        if pd.isna(r["系列线"]) or not str(r["系列线"]).strip():
+    for _, r in p.loc[~p["platform_node"]].iterrows():
+        if r["product_scope"] in {"sku", "series"}:
+            match_column = "sku" if r["product_scope"] == "sku" else "series"
+            skus = sku_attr.loc[sku_attr[match_column].eq(r["系列线"]), "sku"].tolist()
+        elif pd.isna(r["系列线"]) or not str(r["系列线"]).strip():
             skus = sku_attr["sku"].tolist()
         else:
             toks = [t for t in re.split(r"[、,，/;；\s]+", str(r["系列线"])) if t]
@@ -351,8 +370,14 @@ def promo_activities(promos: pd.DataFrame, sku_attr: pd.DataFrame, cfg: Config, 
         days = pd.date_range(r["start"], r["end"], freq="D")
         rows.append(pd.MultiIndex.from_product([[r["act_id"]], skus, days], names=["act_id", "sku", "date"]).to_frame(index=False))
     ad = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=["act_id", "sku", "date"])
+    targets = p.loc[p["calendar_2024"] & p["product_scope"].isin(["sku", "series"]), "act_id"]
+    base = p.loc[p["calendar_2024"] & p["product_scope"].eq("all"), "act_id"]
+    if len(targets) and len(base):
+        target_days = pd.MultiIndex.from_frame(ad.loc[ad["act_id"].isin(targets), ["sku", "date"]])
+        overlaps = pd.MultiIndex.from_frame(ad[["sku", "date"]]).isin(target_days)
+        ad = ad.loc[~(ad["act_id"].isin(base) & overlaps)].reset_index(drop=True)
     meta = p[["act_id", "act_name", "优惠规则", "价格档", "赠品档", "系列线", "start", "end", "is_event"]].reset_index(drop=True)
-    meta["kind"] = "calendar"
+    meta["kind"] = np.where(p["platform_node"], "platform", "calendar")
     meta["expert"] = pd.NA
     meta["fixed_cost"] = meta["act_id"].map(lambda a: float(cfg.cost.activity_fixed_cost.get(a, 0.0)))
     meta["fixed_cost"] = meta["fixed_cost"] + meta["act_name"].map(lambda a: float(cfg.cost.activity_fixed_cost.get(a, 0.0)))

@@ -344,7 +344,7 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
     ctrl, cn = [], []
     if fc.use_event_controls:
         meta = pre["act_meta"]
-        evs = meta[(meta["kind"] == "calendar") & meta["is_event"].fillna(False).astype(bool)].copy()
+        evs = meta[meta["kind"].isin(["calendar", "platform"]) & meta["is_event"].fillna(False).astype(bool)].copy()
         groups = {}  # 变量名 -> (T,) 0/1
         if fc.event_split == "node":
             evs = evs.sort_values("start")
