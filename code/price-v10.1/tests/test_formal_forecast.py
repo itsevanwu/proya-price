@@ -133,6 +133,21 @@ class ForecastIntegrationTests(unittest.TestCase):
         cls.cfg.runtime.draw_batch = 3
         cls.mmm, cls.train = fixture(cls.cfg, draws=5)
 
+    def test_gift_pooling_changes_only_the_gift_geo_prior(self):
+        from model.model import build_spec
+
+        cfg = copy.deepcopy(self.cfg)
+        names = self.train.treatments()[1][::-1]
+        original = build_spec(self.train, names, cfg).prior
+        cfg.model.gift_geo_prior_sd = .05
+        pooled = build_spec(self.train, names, cfg).prior
+        expected = np.full(len(names), float(original.xi_n.scale))
+        expected[names.index("x_gift")] = .05
+        np.testing.assert_allclose(pooled.xi_n.scale, expected)
+        np.testing.assert_array_equal(pooled.gamma_n.scale, original.gamma_n.scale)
+        without_gift = build_spec(self.train, [n for n in names if n != "x_gift"], cfg)
+        np.testing.assert_array_equal(without_gift.prior.xi_n.scale, original.xi_n.scale)
+
     def test_forecast_formula_matches_official_training_prediction(self):
         from model.forecasting import verify_prediction
         self.assertTrue(verify_prediction(self.mmm, self.train, self.cfg)["passed"])
