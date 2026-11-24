@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -82,6 +83,16 @@ class ForecastBoundaryTests(unittest.TestCase):
             report = (root / "report.html").read_text()
             self.assertIn("固定模型", report)
             self.assertIn("预测件数", report)
+            self.assertIn(json.dumps("偏差比例")[1:-1], report)
+            self.assertEqual(len(re.findall(r'Plotly\.newPlot\(\s*"[0-9a-f-]+"', report)), 5)
+            for version, start, end in [
+                ("V1", "2026-01-01", "2026-02-28"),
+                ("V2", "2026-03-01", "2026-04-30"),
+                ("V3", "2026-05-01", "2026-06-30"),
+                ("V4", "2026-07-01", "2026-08-31"),
+            ]:
+                self.assertIn(f"<td>{version}</td>", report)
+                self.assertIn(f"预测 {start} 至 {end}", report)
             self.assertNotIn('<script src=', report)
 
     def test_frozen_features_ignore_future_target_and_preserve_prefix(self):

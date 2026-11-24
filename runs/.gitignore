@@ -1,2 +1,4 @@
 **/*.tmp
 **/run.lock
+**/report.lock
+**/__pycache__/

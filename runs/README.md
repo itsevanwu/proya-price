@@ -30,6 +30,16 @@ bash run_formal.sh watch
 
 相同代码和输入下再次 `start` 会跳过已完成的折，或者从已保存模型继续预测；代码或输入变化时拒绝混用旧结果。恢复分片可用 `model.formal_run.checkpoint_load` 读回 `(mmm, training_panel, config)`。
 
-最终 `report.html` 可离线打开；`fixed/` 和 `rolling/` 分开保存逐日、单元逐日、逐月及活动窗口结果，`comparison.json` 对比共同覆盖的 1–8 月。`coverage.csv` 单列未纳入模型单元的真实销量。
+正式训练和回测完成后，在 DSW 的 `code/price-v10.1` 下运行以下命令。它从已保存的 V1 检查点计算正式报告的增量、利润及诊断，在「回测」章节嵌入一张固定模型 1–9 月图和四张滚动预测图。
 
-开始运行前将源码提交同步到 DSW；运行中在阶段变更时同步进度快照和已完成产物，最后提交完整结果并推送同名分支。服务器缺少 GitHub 凭据时，通过本机 Git bundle / SSH 同步，不向服务器复制 GitHub 凭据。
+```bash
+/mnt/workspace/price-venv/bin/python -m model.formal_report
+```
+
+最终 `report.html` 可离线打开。每张图可以选建模单元、缩放日期和悬停确认某天的实际、预测、偏差与区间。四版模型恢复分片保存在 `models/` 下，以训练截止日为目录名。报告包含 V1 至 V4 与各自训练区间、预测区间及恢复索引的对应关系。
+
+`fixed/` 和 `rolling/` 分开保存逐日、单元逐日、逐月及活动窗口结果，`comparison.json` 对比共同覆盖的 1–8 月。`coverage.csv` 单列未纳入模型单元的真实销量。
+
+在已启动的队列上可加 `--wait`，由 DSW 在回测完成后生成报告。`report_progress.json` 记录报告是否在等待、生成、完成或失败。
+
+本机用 `python3 runs/archive_formal.py --checkout /path/to/dedicated-worktree` 跟随此轮训练。归档程序会逐版校验恢复分片，并将检查点及最终报告推送到同名 Git 分支。专用工作区由 `git worktree add --detach` 创建，起点为该分支当前提交。DSW 与本机经 SSH 传输文件，GitHub 推送使用本机已有认证。

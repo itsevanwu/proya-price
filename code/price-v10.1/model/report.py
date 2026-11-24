@@ -61,20 +61,21 @@ def _read(d: Path, name: str) -> pd.DataFrame | None:
 
 
 # ---------------------------------------------------------------- 由 mmm.pkl 计算拟合与分解
-def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+def model_tables(out: Path, cfg: Config, mmm=None) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
     fit_f, dec_f = out / "fit_daily.csv", out / "decomposition_daily.csv"
     if fit_f.exists() and dec_f.exists():
         return pd.read_csv(fit_f, parse_dates=["date"]), pd.read_csv(dec_f, parse_dates=["date"])
     pk = out / "mmm.pkl"
-    if not pk.exists():
+    if mmm is None and not pk.exists():
         return None, None
     import pickle
     from meridian.analysis import analyzer
     from meridian.analysis.tensors import DataTensors
     from .backtest import predictive_draws
-    print("从 mmm.pkl 计算拟合与销量分解（只需一次，结果会缓存）…")
-    with open(pk, "rb") as f:
-        mmm = pickle.load(f)
+    print("计算模型拟合与销量分解（结果会缓存）…", flush=True)
+    if mmm is None:
+        with open(pk, "rb") as f:
+            mmm = pickle.load(f)
     idata = mmm.input_data
     geos = [str(g) for g in idata.geo.values]
     dates = pd.to_datetime([str(t) for t in idata.time.values])
@@ -159,19 +160,20 @@ def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFr
 
 
 # ---------------------------------------------------------------- 图
-def extra_tables(out: Path, cfg: Config) -> dict:
+def extra_tables(out: Path, cfg: Config, mmm=None) -> dict:
     """基础销量再拆解、广告响应曲线、先验与后验。从 mmm.pkl 计算一次，缓存成 csv；任何一项失败都只跳过那一项。"""
     names = ["baseline_decomp_daily", "ad_response", "prior_posterior"]
     res = {n: _read(out, n) for n in names}
     pk = out / "mmm.pkl"
-    if all(v is not None for v in res.values()) or not pk.exists():
+    if all(v is not None for v in res.values()) or (mmm is None and not pk.exists()):
         return res
     import pickle
     from meridian.analysis import analyzer
     from meridian.analysis.tensors import DataTensors
-    print("从 mmm.pkl 计算基础销量拆解、广告响应曲线、先验后验对比（只需一次，结果会缓存）…")
-    with open(pk, "rb") as f:
-        mmm = pickle.load(f)
+    print("计算基础销量拆解、广告响应曲线、先验后验对比（结果会缓存）…", flush=True)
+    if mmm is None:
+        with open(pk, "rb") as f:
+            mmm = pickle.load(f)
     idata = mmm.input_data
     geos = [str(g) for g in idata.geo.values]
     dates = pd.to_datetime([str(t) for t in idata.time.values])
@@ -740,13 +742,14 @@ def _fmt(v, unit=""):
     return s + unit
 
 
-def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = False) -> Path:
+def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = False, *,
+          mmm=None, formal_backtest: Path | None = None) -> Path:
     act = _read(out, "activity_incremental")
     if act is None:
         raise FileNotFoundError(f"{out} 下没有 activity_incremental.csv")
     info = json.loads((out / "run_info.json").read_text(encoding="utf-8")) if (out / "run_info.json").exists() else {}
     rh, acc = _read(out, "rhat_summary"), _read(out, "predictive_accuracy")
-    fit, dec = model_tables(out, cfg)
+    fit, dec = model_tables(out, cfg, mmm)
     D = Doc(cdn)
     D.add(f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
           f"<title>活动增量结果报告</title><style>{CSS}</style></head><body><div class='wrap'>")
@@ -808,7 +811,7 @@ def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = Fals
         D.add("</div>")
     ex = {}
     try:
-        ex = extra_tables(out, cfg)
+        ex = extra_tables(out, cfg, mmm)
     except Exception as e:  # noqa: BLE001
         print(f"附加图表计算失败（跳过）：{e!r}")
     bd = ex.get("baseline_decomp_daily")
@@ -940,7 +943,10 @@ def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = Fals
 
     # 7 回测
     D.add("<h2 id='bt'>7 回测</h2>")
-    if backtest is not None and (backtest / "backtest_daily.csv").exists():
+    if formal_backtest is not None:
+        from .validation_report import add_backtest_section
+        add_backtest_section(D, formal_backtest)
+    elif backtest is not None and (backtest / "backtest_daily.csv").exists():
         bs = pd.read_csv(backtest / "backtest_summary.csv")
         cols = [c for c in ["cutoff", "test_start", "test_end", "mape_daily_total", "naive_mape_daily_total", "act_window_mape",
                             "naive_act_window_mape", "bias_total", "coverage80_daily_total", "rhat_max"] if c in bs]
@@ -980,8 +986,10 @@ def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = Fals
         D.add("<h3>建模单元包含的 SKU</h3><div class='card'><table><tr><th>建模单元</th><th>SKU 数</th><th>实付</th><th>SKU（按实付排序）</th></tr>"
               + rows + "</table></div>")
     D.add("</div></body></html>")
-    f = out / "report.html"
-    f.write_text("\n".join(D.parts), encoding="utf-8")
+    f = (formal_backtest if formal_backtest is not None else out) / "report.html"
+    temporary = f.with_suffix(".html.tmp")
+    temporary.write_text("\n".join(D.parts), encoding="utf-8")
+    temporary.replace(f)
     return f
 
 
