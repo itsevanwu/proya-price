@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import pickle
+import socket
 import subprocess
 import sys
 import time
@@ -179,6 +180,7 @@ def worker(a):
     windows = [("", pd.Timestamp(a.worker_end))]
     if a.worker_cutoff == "2025-12-31":
         windows.append(("first_", pd.Timestamp("2026-02-28")))
+        windows.append(("common_", pd.Timestamp("2026-08-31")))
     for prefix, last in windows:
         rows = []
         for aid, (mask, _) in masks.items():
@@ -190,6 +192,7 @@ def worker(a):
             rows.append(dict(act_id=aid, act_name=str(meta.loc[aid, "act_name"]), actual=a_units,
                              pred_mean=float(samples.mean()), pred_p10=float(np.quantile(samples, .1)),
                              pred_p90=float(np.quantile(samples, .9)),
+                             in_80=bool(np.quantile(samples, .1) <= a_units <= np.quantile(samples, .9)),
                              err_pct=float(samples.mean() / a_units - 1) if a_units else None))
         pd.DataFrame(rows).to_csv(folder / f"{prefix}activity.csv", index=False)
     write_json(folder / "complete.json", {"cutoff": a.worker_cutoff, "test_end": a.worker_end,
@@ -236,6 +239,13 @@ def collect(root):
     common = d.date <= "2026-08-31"
     scores = {"fixed_jan_sep": metrics(d, u), "fixed_jan_aug": metrics(d[common], u[u.date <= "2026-08-31"]),
               "rolling_jan_aug": metrics(rd, ru)}
+    for key, path in [("fixed_jan_sep", fixed / "activity.csv"),
+                      ("fixed_jan_aug", base / "common_activity.csv"),
+                      ("rolling_jan_aug", rolling / "activity.csv")]:
+        if path.exists() and path.stat().st_size > 1:
+            activities = pd.read_csv(path)
+            scores[key]["act_window_mape"] = float(activities.err_pct.abs().mean())
+            scores[key]["act_window_coverage80"] = float(activities.in_80.mean())
     write_json(root / "comparison.json", scores)
     from .validation_report import build
     build(root)
@@ -256,7 +266,9 @@ def status(root):
     value = json.loads(p.read_text())
     heartbeat = datetime.fromisoformat(value["updated_at"])
     value["heartbeat_age_seconds"] = round((datetime.now(timezone.utc) - heartbeat).total_seconds())
-    if value.get("state") == "running":
+    if value.get("host") and value["host"] != socket.gethostname():
+        value["observed_state"] = "remote_snapshot"
+    elif value.get("state") == "running":
         try:
             os.kill(value["pid"], 0)
         except ProcessLookupError:
@@ -290,7 +302,7 @@ def supervisor(a):
                                    "code_commit": git("rev-parse", "HEAD"), "python": sys.executable,
                                    "folds": FOLDS, "created_at": now()})
     start = time.time()
-    progress = {"state": "running", "pid": os.getpid(), "branch": BRANCH, "started_at": now(),
+    progress = {"state": "running", "pid": os.getpid(), "host": socket.gethostname(), "branch": BRANCH, "started_at": now(),
                 "total_fits": 4, "completed_fits": 0, "mcmc_steps": "见 Meridian 日志；不推算采样百分比"}
     def publish(**values):
         progress.update(values, updated_at=now(), elapsed_seconds=round(time.time() - start), gpu=gpu_status())

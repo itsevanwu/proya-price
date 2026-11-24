@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,6 +54,35 @@ class ForecastBoundaryTests(unittest.TestCase):
             part.write_bytes(b"corrupt")
             with self.assertRaises(ValueError):
                 checkpoint_load(d)
+
+    def test_collect_builds_offline_report_with_exact_rolling_dates(self):
+        from model.formal_run import BRANCH, FOLDS, collect
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "run_manifest.json").write_text(json.dumps({"branch": BRANCH, "code_commit": "test"}))
+            for cutoff, end in FOLDS:
+                out = root / "models" / cutoff
+                out.mkdir(parents=True)
+                dates = pd.date_range(pd.Timestamp(cutoff) + pd.Timedelta(days=1), end)
+                actual = np.full((1, len(dates)), 10.)
+                draws = np.stack([actual * .9, actual * 1.3])
+                daily, unit, month, _ = summarize(draws, actual, dates, ["A"], actual * .8)
+                for name, frame in [("daily", daily), ("unit_daily", unit), ("monthly", month)]:
+                    frame.to_csv(out / f"{name}.csv", index=False)
+                pd.DataFrame({"date": dates, "unmodeled_actual": 0}).to_csv(out / "coverage.csv", index=False)
+                (out / "activity.csv").write_text("\n")
+                if cutoff == "2025-12-31":
+                    keep = dates <= pd.Timestamp("2026-02-28")
+                    frames = summarize(draws[:, :, keep], actual[:, keep], dates[keep], ["A"], actual[:, keep] * .8)
+                    for name, frame in zip(["daily", "unit_daily", "monthly"], frames):
+                        frame.to_csv(out / f"first_{name}.csv", index=False)
+                    (out / "first_activity.csv").write_text("\n")
+            collect(root)
+            self.assertEqual(len(pd.read_csv(root / "rolling/daily.csv")), 243)
+            report = (root / "report.html").read_text()
+            self.assertIn("固定模型", report)
+            self.assertIn("预测件数", report)
+            self.assertNotIn('<script src=', report)
 
     def test_frozen_features_ignore_future_target_and_preserve_prefix(self):
         from model import features, io_loaders, preprocess, synth
