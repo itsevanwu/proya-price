@@ -1,0 +1,64 @@
+[2026-11-24T07:12:47.525587+00:00] 2026-04-30 读取输入
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1795504368.295544  314476 port.cc:153] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1795504369.618512  314476 port.cc:153] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+运行资源：{"settings": {"device": "cuda", "precision": "float32", "cpu_threads": 8, "chain_batch": 4, "draw_batch": 128, "analysis_batch": 128, "reconstruction_batch": 64, "gpu_memory_fraction": 0.8, "host_array_mib": 256, "work_dir": "/mnt/workspace/price-runtime", "fast_cf": true}, "devices": ["cuda:0"], "jax": "0.7.2", "backend": "jax"}
+[2026-11-24T07:12:51.834034+00:00] 2026-04-30 训练期预处理
+/mnt/workspace/proya-price/code/price-v10.1/model/agg.py:271: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
+  meta_all = pd.concat([act_meta, live_meta], ignore_index=True)
+[2026-11-24T07:12:54.190023+00:00] 2026-04-30 MCMC 采样
+/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/data/input_data.py:620: UserWarning: Consider setting custom priors, as kpi_type was specified as `non_revenue` with no `revenue_per_kpi` being set. Otherwise, the total media contribution prior will be used with `p_mean=0.4` and `p_sd=0.2`. Further documentation available at https://developers.google.com/meridian/docs/advanced-modeling/unknown-revenue-kpi-custom#set-total-paid-media-contribution-prior
+  warnings.warn(
+/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/model/spec.py:623: UserWarning: Using `paid_media_prior_type` parameter will set prior types for media and RF at the same time. This is deprecated and will be removed in a future version of Meridian. Use `media_prior_type` and `rf_prior_type` instead.
+  warnings.warn(
+/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/model/spec.py:677: UserWarning: Using coefficient priors (`coefficient`) is not recommended. Coefficient priors can lead to noisy estimates, lack of channel parity, and are harder to interpret than ROI or contribution priors. Consider using ROI priors (`roi`), mROI priors (`mroi`), or contribution priors (`contribution`) instead.
+  warnings.warn(
+/mnt/workspace/price-venv/lib/python3.12/site-packages/arviz/data/inference_data.py:157: UserWarning: trace group is not defined in the InferenceData scheme
+  warnings.warn(
+/mnt/workspace/price-venv/lib/python3.12/site-packages/arviz/data/inference_data.py:1647: UserWarning: trace group is not defined in the InferenceData scheme
+  warnings.warn(
+[2026-11-24T07:23:13.642525+00:00] 2026-04-30 保存模型恢复文件
+[2026-11-24T07:23:16.029780+00:00] 2026-04-30 预测公式对账
+/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/backend/__init__.py:1044: UserWarning: Input data is float64. Casting to float32 to match backend default precision.
+  warnings.warn(
+[2026-11-24T07:23:17.103135+00:00] 2026-04-30 构造测试期已知输入
+/mnt/workspace/proya-price/code/price-v10.1/model/agg.py:271: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
+  meta_all = pd.concat([act_meta, live_meta], ignore_index=True)
+[2026-11-24T07:23:19.424270+00:00] 2026-04-30 分批生成预测分布
+/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/backend/__init__.py:1044: UserWarning: Input data is float64. Casting to float32 to match backend default precision.
+  warnings.warn(
+预测样本 128/4000
+预测样本 256/4000
+预测样本 384/4000
+预测样本 512/4000
+预测样本 640/4000
+预测样本 768/4000
+预测样本 896/4000
+预测样本 1000/4000
+预测样本 1128/4000
+预测样本 1256/4000
+预测样本 1384/4000
+预测样本 1512/4000
+预测样本 1640/4000
+预测样本 1768/4000
+预测样本 1896/4000
+预测样本 2000/4000
+预测样本 2128/4000
+预测样本 2256/4000
+预测样本 2384/4000
+预测样本 2512/4000
+预测样本 2640/4000
+预测样本 2768/4000
+预测样本 2896/4000
+预测样本 3000/4000
+预测样本 3128/4000
+预测样本 3256/4000
+预测样本 3384/4000
+预测样本 3512/4000
+预测样本 3640/4000
+预测样本 3768/4000
+预测样本 3896/4000
+预测样本 4000/4000
+[2026-11-24T07:23:22.301102+00:00] 2026-04-30 活动窗口评分
+[2026-11-24T07:23:27.520114+00:00] 2026-04-30 本次拟合与预测完成

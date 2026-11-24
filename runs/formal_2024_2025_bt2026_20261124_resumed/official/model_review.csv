@@ -1,0 +1,6 @@
+﻿check,status,detail
+总体,PASS,health_score = 100.0
+Convergence,PASS,"The model has likely converged, as all parameters have R-hat values < 1.2."
+Baseline,PASS,The posterior probability that the baseline is negative is 0.00. We recommend visually inspecting the baseline time series in the Model Fit charts to confirm this.
+BayesianPPP,PASS,The Bayesian posterior predictive p-value is 0.99. The observed total outcome is consistent with the model's posterior predictive distribution.
+GoodnessOfFit,PASS,"R-squared = 0.9639, MAPE = inf, and wMAPE = 0.0763. These goodness-of-fit metrics are intended for guidance and relative comparison."

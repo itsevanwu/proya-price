@@ -1,0 +1,12 @@
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1795505667.277011  277888 port.cc:153] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1795505668.526819  277888 port.cc:153] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+运行资源：{"settings": {"device": "cuda", "precision": "float32", "cpu_threads": 8, "chain_batch": 4, "draw_batch": 128, "analysis_batch": 128, "reconstruction_batch": 64, "gpu_memory_fraction": 0.8, "host_array_mib": 256, "work_dir": "/mnt/workspace/price-runtime", "fast_cf": true}, "devices": ["cuda:0"], "jax": "0.7.2", "backend": "jax"}
+加载 V1 模型和训练特征
+计算 V1 活动增量、利润与模型诊断
+反事实增量公式对账通过（2 个后验样本，float32）
+生成正式离线 HTML 和五张回测图
+计算模型拟合与销量分解（结果会缓存）…
+计算基础销量拆解、广告响应曲线、先验后验对比（结果会缓存）…
+/mnt/workspace/proya-price/runs/formal_2024_2025_bt2026_20261124_resumed/report.html
