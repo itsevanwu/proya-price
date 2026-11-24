@@ -8,10 +8,9 @@
      件数按同一比例扣（部分退款）；没有 ERP 时用订单表 share_amount，refund_status=5 整单扣除
    - 平台费：platform_cost 按 tid 内各子单应收占比分摊到子单
 3. 订单渠道标签：自播（oid 在 self live 的 sub_order 中）> 达播（goods_id + 支付日匹配达播排期）> 货架。
-4. product_codes 按 | 拆成件（同码写两遍 = 2 件），关联主数据。
+4. product_codes 按 | 拆出每份的商品（同码写两遍 = 每份 2 件），关联主数据。
 5. 完整组合命中机制表时按主赠两栏拆件；未命中时按 product_type（正装/套装 → 主品；赠品/小样/中样/物料 → 赠品）或 70 开头编码。
-6. 订单金额（total_amount、share_amount、佣金、平台出资、平台费）按零售价权重分摊到主品；
-   赠品成本也按同样权重分摊到主品，作为主品的赠品成本。
+6. 主品件数、零售价合计和主品成本按 ERP 购买份数展开。订单金额和赠品成本按零售价权重分摊一次。
 """
 from __future__ import annotations
 
@@ -182,11 +181,11 @@ def split_items(orders: pd.DataFrame, mapping: pd.DataFrame | None) -> pd.DataFr
             group_rows(hit & joined["main_product_code"].notna(), "main_product_code", "main"),
             group_rows(hit & joined["gift_product_code"].notna(), "gift_product_code", "gift"),
         ], ignore_index=True)
-    return parts.assign(code=parts["codes"].str.split("|", regex=False)).explode("code").drop(columns="codes")
+    return parts.assign(code=parts["codes"].str.split(r"[|,]", regex=True)).explode("code").drop(columns="codes")
 
 
 def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) -> pd.DataFrame:
-    """返回主品明细（每件一行），金额已分摊（未扣退款；扣退款在 daily_sku_panel 里按 keep 做）。"""
+    """每个主品编码位置一行，以 purchase_qty 记录件数。分摊金额为该行所有件的合计，未扣退款。"""
     o = tables["orders"].copy()
     log["orders_raw"] = len(o)
     o = o[o["platform_name"].isin(cfg.scope.platforms)]
@@ -205,6 +204,9 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     o = merge_erp(o, tables.get("erp_detail"), tables.get("erp_main"), cfg, log)
     o = tag_channel(o, tables.get("self_live"), tables.get("live"), cfg, log)
     o["keep"] = 1.0 - o["refund_frac"]
+    erp_qty = o["num"]
+    has_purchase_qty = (erp_qty.ge(1) & erp_qty.mod(1).eq(0)).fillna(False)
+    o["purchase_qty"] = erp_qty.where(has_purchase_qty, 1.0).astype(float)
 
     # 平台出资部分（按券名关键词）
     kws = cfg.cost.platform_funded_keywords
@@ -225,7 +227,7 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     log["commission_imputed_orders"] = int(o["commission_imputed"].sum())
 
     # 拆件
-    it = split_items(o[["oid", "pay_date", "keep", "channel", "goods_id", "product_codes"]],
+    it = split_items(o[["oid", "pay_date", "keep", "channel", "goods_id", "product_codes", "purchase_qty"]],
                      tables.get("gift_mapping"))
     it["code_norm"] = _norm_code(it["code"])
     it = it.merge(products[["code_norm", "role", "retail_price", "product_cost", cfg.product.sku_key,
@@ -238,16 +240,17 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     log["items_total"] = len(it)
     log["gift_cost_missing"] = int((it["role"].eq("gift") & it["product_cost"].isna()).sum())
 
-    # 件数核对：ERP num vs 拆出的主品件数
-    if o["num"].notna().any():
-        nm = it[it["role"] == "main"].groupby("oid").size()
-        cmp = o.set_index("oid")["num"].dropna()
-        cmp = pd.DataFrame({"num": cmp, "main_items": nm.reindex(cmp.index).fillna(0)})
-        log["num_eq_main_items_share"] = round(float((cmp["num"] == cmp["main_items"]).mean()), 4)
-        log["num_vs_items_examples"] = cmp[cmp["num"] != cmp["main_items"]].head(5).reset_index().to_dict("records")
-
+    # 赠品按现有机制分摊。ERP num 仅提供购买份数，赠品发放上限来自活动机制。
     gift = it[it["role"] == "gift"].groupby("oid")["product_cost"].sum(min_count=1).fillna(0).rename("gift_cost_order")
     main = it[it["role"] == "main"].copy()
+    main_orders = main.drop_duplicates("oid")
+    multi_pack = main_orders["purchase_qty"].gt(1)
+    unmapped_combo = main_orders["mapped_role"].isna() & main_orders["product_codes"].str.contains(r"[|,]", na=False)
+    log.update(order_quantity_basis="ERP num",
+               orders_with_main=len(main_orders),
+               orders_with_purchase_qty=int((has_purchase_qty & o["oid"].isin(main_orders["oid"])).sum()),
+               multi_pack_orders=int(multi_pack.sum()),
+               multi_pack_unmapped_combos=int((multi_pack & unmapped_combo).sum()))
     # 权重：零售价；缺失时用订单内主品零售价中位数，仍缺则等权
     med = main.groupby("oid")["retail_price"].transform("median")
     main["w"] = main["retail_price"].fillna(med).fillna(1.0)
@@ -268,8 +271,8 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     log["items_cost_missing"] = int(main["product_cost"].isna().sum())
     # 成本缺失：按零售价的中位成本率补
     rate = (main["product_cost"] / main["retail_price"]).median()
-    main["cogs"] = main["product_cost"].fillna(main["retail_price"] * rate)
-    main["retail"] = main["retail_price"].fillna(main["sales"])
+    main["cogs"] = main["product_cost"].fillna(main["retail_price"] * rate) * main["purchase_qty"]
+    main["retail"] = (main["retail_price"] * main["purchase_qty"]).fillna(main["sales"])
     return main
 
 
@@ -283,8 +286,8 @@ def daily_sku_panel(items: pd.DataFrame, cfg: Config) -> tuple[pd.DataFrame, pd.
     k = it["keep"]
     for c in MONEY_COLS:
         it[c] = it[c] * k
-    it["units"] = k
-    it["units_gross"] = 1.0
+    it["units"] = it["purchase_qty"] * k
+    it["units_gross"] = it["purchase_qty"]
     it["refund_orders"] = it["order_frac"] * (1 - k)
     it["orders_gross"] = it["order_frac"]
     has_fee = it["pfee"].notna()
@@ -299,13 +302,13 @@ def daily_sku_panel(items: pd.DataFrame, cfg: Config) -> tuple[pd.DataFrame, pd.
 
 def sku_attributes(items: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     key = cfg.product.sku_key
-    it = items.assign(paid_net=items["paid"] * items["keep"])
+    it = items.assign(paid_net=items["paid"] * items["keep"], units_net=items["purchase_qty"] * items["keep"])
     g = it.groupby(key)
     attr = pd.DataFrame({
         "series": g["series"].agg(lambda s: s.mode().iat[0] if s.notna().any() else "未知"),
         "third_category": g["third_category"].agg(lambda s: s.mode().iat[0] if s.notna().any() else "未知"),
         "paid_total": g["paid_net"].sum(),
-        "units_total": g["keep"].sum(),
+        "units_total": g["units_net"].sum(),
     }).reset_index().rename(columns={key: "sku"})
     return attr
 
@@ -350,7 +353,9 @@ def promo_activities(promos: pd.DataFrame, sku_attr: pd.DataFrame, cfg: Config, 
     if "activity_name_clean" in p:
         use_clean_name = p["calendar_2024"] & p["activity_name_clean"].fillna("").ne("")
         p.loc[use_clean_name, "act_name"] = p.loc[use_clean_name, "activity_name_clean"]
-    p["is_event"] = p["act_name"].apply(lambda s: any(k in s for k in cfg.feature.event_keywords)) & p["系列线"].isna()
+    event_name = p["act_name"].apply(lambda s: any(k in s for k in cfg.feature.event_keywords))
+    calendar_event = p.get("is_big_promo", pd.Series("", index=p.index)).astype("string").eq("1").fillna(False)
+    p["is_event"] = (event_name | (p["calendar_2024"] & calendar_event)) & p["系列线"].isna()
     p["is_event"] |= p["platform_node"]
     rows = []
     for _, r in p.loc[~p["platform_node"]].iterrows():
@@ -400,7 +405,7 @@ def live_activities(tables: dict, items: pd.DataFrame | None, cfg: Config, log: 
         gm = goods_map.copy()
     else:
         key = cfg.product.sku_key
-        gm = items[items["goods_id"].notna()].groupby(["goods_id", key]).size().rename("n").reset_index()
+        gm = items[items["goods_id"].notna()].groupby(["goods_id", key])["purchase_qty"].sum().rename("n").reset_index()
         gm["share"] = gm["n"] / gm.groupby("goods_id")["n"].transform("sum")
         gm = gm.rename(columns={key: "sku"})
     gm = gm[gm["share"] >= cfg.feature.live_goods_min_share]
@@ -414,7 +419,7 @@ def live_activities(tables: dict, items: pd.DataFrame | None, cfg: Config, log: 
     log["live_rows_goods_unmatched"] = int(lv["goods_id"].isin(set(lv["goods_id"]) - set(gm["goods_id"])).sum())
     x = x[~um].rename(columns={"live_date": "date", "expert_name": "expert", "share": "w"})
     grain = cfg.feature.live_activity_grain
-    x["act_id"] = [live_period(e, d, grain) for e, d in zip(x["expert"], x["date"])]
+    x["act_id"] = pd.array([live_period(e, d, grain) for e, d in zip(x["expert"], x["date"])], dtype="string")
     live_sku = x.groupby(["sku", "date", "expert", "act_id"], as_index=False)["w"].sum()
     live_sku["w"] = live_sku["w"].clip(upper=1.0)
 
@@ -476,8 +481,9 @@ def build(tables: dict, cfg: Config) -> dict:
     act_days, act_meta = promo_activities(tables["promotions"], attr, cfg, log)
     live_sku, live_meta, goods_map = live_activities(tables, items, cfg, log)
     meta = pd.concat([act_meta, live_meta], ignore_index=True)
-    cd = (items.assign(n=1.0).groupby(["code_norm", cfg.product.sku_key, "pay_date"])[["n", "paid", "sales"]].sum()
-          .reset_index().rename(columns={"code_norm": "code", cfg.product.sku_key: "sku", "pay_date": "date"}))
+    cd = (items.groupby(["code_norm", cfg.product.sku_key, "pay_date"])[["purchase_qty", "paid", "sales"]].sum()
+          .reset_index().rename(columns={"code_norm": "code", cfg.product.sku_key: "sku", "pay_date": "date",
+                                         "purchase_qty": "n"}))
     return dict(code_day=cd, products=products, items=items, sku_day=sku_day, sku_day_channel=sku_day_channel,
                 sku_attr=attr, tiers=tiers, act_days=act_days, live_sku=live_sku, act_meta=meta,
                 goods_map=goods_map, dates=dates, log=log)

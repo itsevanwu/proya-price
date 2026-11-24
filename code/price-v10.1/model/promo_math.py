@@ -15,19 +15,17 @@ def _weights(k: int, decay: float) -> np.ndarray:
 
 def lead(x: np.ndarray, k: int, decay: float) -> np.ndarray:
     """前置：未来 k 天优惠力度的加权平均（越近权重越大）。系数预期为负：等活动。"""
-    G, T = x.shape
     out = np.zeros_like(x, dtype=float)
     for j, w in enumerate(_weights(k, decay), start=1):
-        out[:, : T - j] += w * x[:, j:]
+        out[:, :-j] += w * x[:, j:]
     return out
 
 
 def lag(x: np.ndarray, k: int, decay: float) -> np.ndarray:
     """后置：过去 k 天优惠力度的加权平均。系数预期为负：已囤货。"""
-    G, T = x.shape
     out = np.zeros_like(x, dtype=float)
     for j, w in enumerate(_weights(k, decay), start=1):
-        out[:, j:] += w * x[:, : T - j]
+        out[:, j:] += w * x[:, :-j]
     return out
 
 

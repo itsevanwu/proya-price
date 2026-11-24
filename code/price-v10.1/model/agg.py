@@ -20,6 +20,7 @@ from .config import Config
 
 SUM_KEYS = {"checks": None, "channel_counts": ["channel"], "platform_counts": ["platform_name"],
             "refund_status_counts": ["refund_status"], "coupons": ["coupon"], "goods_map": ["goods_id", "sku"]}
+ORDER_RESULTS = ("sku_day", "sku_attr", "code_day", "goods_map", "checks")
 
 
 def _read(d: Path, name: str) -> pd.DataFrame | None:
@@ -45,6 +46,7 @@ def _num(df: pd.DataFrame, skip=()) -> pd.DataFrame:
 
 
 def apply_manifest(cfg, path, start=None, end=None, all_channels=False):
+    cfg.mc.order_quantity_version = None
     if not path.exists():
         return
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -52,6 +54,7 @@ def apply_manifest(cfg, path, start=None, end=None, all_channels=False):
     if manifest.get("schema_version") != 1:
         return  # 历史 manifest 没有提供完整口径
     settings = manifest["settings"]
+    cfg.mc.order_quantity_version = settings.get("order_quantity_version")
     scope = cfg.scope
     scope.start = start or manifest["start"]
     scope.end = end or manifest["end"]
@@ -79,13 +82,24 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
     missing = [n for n in ["sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"] if agg[n] is None]
     if missing:
         raise FileNotFoundError(f"{d} 下缺少汇总结果：{missing}（先运行 fetch_mc）")
-    if cfg.feature.use_gift:
-        for name in ("sku_day", "sku_attr", "code_day", "goods_map", "checks"):
-            df = agg[name]
-            if df is None:
-                continue
+    versions = set()
+    for name in ORDER_RESULTS:
+        df = agg[name]
+        if df is None:
+            continue
+        if cfg.feature.use_gift:
             if "gift_mapping_version" not in df or not df["gift_mapping_version"].eq("1").all():
                 raise ValueError(f"{name} 包含旧口径数据，请用新版 fetch_mc 从订单重新生成汇总")
+        if "order_quantity_version" in df:
+            if not df["order_quantity_version"].eq("1").all():
+                raise ValueError(f"{name} 包含不同的主品计件口径，请重新生成同一批汇总")
+            versions.add(1)
+        else:
+            versions.add(0)
+    expected = cfg.mc.order_quantity_version
+    if len(versions) != 1 or (expected is not None and expected not in versions):
+        raise ValueError("同一批汇总的主品计件口径不一致，请重新生成汇总")
+    cfg.mc.order_quantity_version = versions.pop()
     # 按块汇总的计数表：本地再合计
     agg["sku_day"] = _num(agg["sku_day"], skip=("sku", "dt"))
     agg["sku_attr"] = _num(agg["sku_attr"], skip=("sku", "series", "third_category"))
@@ -151,6 +165,9 @@ def _log_from_checks(agg: dict) -> dict:
     if g("num_known") > 0:
         log["num_eq_main_items_share"] = round(g("num_eq_main_items") / g("num_known"), 4)
         log["num_vs_items_examples"] = []
+    for key in ("orders_with_main", "orders_with_purchase_qty", "multi_pack_orders", "multi_pack_unmapped_combos"):
+        if key in c:
+            log[key] = int(g(key))
     if "self_live_suborders" in c:
         log["self_live_suborder_matched"] = round(g("self_live_matched") / max(g("self_live_suborders"), 1), 4)
     if agg.get("channel_counts") is not None:
@@ -195,6 +212,7 @@ def _keep_channels(sd: pd.DataFrame, cfg: Config, inv: dict, money: list, log: d
 def build_pre(tables: dict, cfg: Config) -> dict:
     agg = tables["_agg"]
     log = _log_from_checks(agg)
+    log["order_quantity_basis"] = "ERP num" if cfg.mc.order_quantity_version == 1 else "旧汇总按编码位置计件"
     products = preprocess.clean_products(tables["products"], cfg)
     dates = pd.date_range(cfg.scope.start, cfg.scope.end, freq="D")
 

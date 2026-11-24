@@ -11,6 +11,34 @@ from .config import Config
 _SAVE_RE = re.compile(r"([^|:]+):省([\d.]+)元")
 
 
+def feature_coverage_by_year(P) -> pd.DataFrame:
+    """统计模型实际使用的面板变量。日期专属变量只统计对应年份。"""
+    treatments, treatment_names = P.treatments()
+    matrices = {
+        "kpi": {"units": P.money["units"]},
+        "treatment": dict(zip(treatment_names, treatments.transpose(2, 0, 1))),
+        "control": dict(zip(P.control_names, P.controls.transpose(2, 0, 1))),
+        "media": dict(zip(P.media_names, P.media.transpose(2, 0, 1))),
+    }
+    rows = []
+    years = P.dates.year.to_numpy()
+    for year in np.unique(years):
+        period = years == year
+        for group, variables in matrices.items():
+            for name, values in variables.items():
+                if group == "control" and name.startswith("pk_") and name[3:7] != str(year):
+                    continue
+                values = values[:, period]
+                finite = np.isfinite(values)
+                nonzero = finite & (np.abs(values) > 1e-9)
+                rows.append(dict(year=year, group=group, feature=name, days=int(period.sum()),
+                                 nonzero_days=int(nonzero.any(axis=0).sum()),
+                                 nonzero_unit_days=int(nonzero.sum()),
+                                 nonzero_units=int(nonzero.any(axis=1).sum()),
+                                 nonfinite_unit_days=int((~finite).sum())))
+    return pd.DataFrame(rows)
+
+
 def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     log = pre["log"]
     rows = []
@@ -33,6 +61,10 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     add("订单行数（原始）", log["orders_raw"], True)
     add("淘宝/天猫订单行数", log["orders_platform"], log["orders_platform"] > 0, f"platform_name 取值：{plat_vc}")
     add("重复 oid 行（已去重）", log["dup_oid_rows"], True, "金额只算一次，优惠描述合并")
+    quantity_basis = log["order_quantity_basis"]
+    add("主品计件口径", quantity_basis, quantity_basis == "ERP num")
+    missing = P.dates[~(P.money["orders_gross"] > 0).any(axis=0)]
+    add("全店无可建模订单的天数", len(missing), len(missing) == 0, "、".join(missing.strftime("%Y-%m-%d")))
 
     # ERP
     if tables.get("erp_detail") is not None:
@@ -54,10 +86,16 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
         add("ERP 有退款但订单表 refund_status≠5", log.get("erp_refund_but_status_not5", 0), True, "多为部分退款")
         if "num_eq_main_items_share" in log:
             r = log["num_eq_main_items_share"]
-            add("ERP num = 拆出的主品件数 的订单占比", r, r > 0.9,
-                "不一致时看 num_vs_items 示例：套装是一个编码还是多个编码")
+            add("旧汇总的 ERP num 与编码位置数相等比例", r, True, "ERP num 是购买份数，编码位置数是一份的主品件数")
     else:
         add("ERP 明细", "无", False, "无法剔除预售未付尾款、无法按金额处理部分退款、无 goods_id（达播无法匹配）")
+    if "orders_with_purchase_qty" in log:
+        fallback = log["orders_with_main"] - log["orders_with_purchase_qty"]
+        add("ERP 购买份数缺失或无效的主品子单", fallback, fallback == 0, "按购买一份计算")
+        add("ERP 购买多份的主品子单", log["multi_pack_orders"], True)
+        unresolved = log["multi_pack_unmapped_combos"]
+        add("未命中主赠机制表的多份组合子单", unresolved, unresolved == 0,
+            "按商品主数据分类的结果计件，实物主赠待核对")
 
     # 渠道
     if "self_live_suborder_matched" in log:
@@ -134,7 +172,7 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     if log.get("peak_days"):
         add("平台爆发日变量", f"{len(log['peak_days'])} 天", True, "、".join(log["peak_days"]))
     if cfg.feature.event_split != "node":
-        meta = pre["act_meta"]
+        meta = P.act_meta
         ev_rows = meta[meta["kind"].isin(["calendar", "platform"]) & meta["is_event"].fillna(False).astype(bool)]
         for _, r in ev_rows.sort_values("start").iterrows():
             add(f"大促行：{r['act_name']}", f"{pd.Timestamp(r['start']):%Y-%m-%d} ~ {pd.Timestamp(r['end']):%Y-%m-%d}", True,
@@ -211,6 +249,7 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     else:
         coupons = pd.DataFrame(columns=["coupon", "count", "sum"])
     ex = pd.DataFrame(log.get("num_vs_items_examples", []))
-    return dict(data_checks=checks, refund_rate_by_month=mm.reset_index(), coupon_names=coupons,
+    return dict(data_checks=checks, feature_coverage_by_year=feature_coverage_by_year(P),
+                refund_rate_by_month=mm.reset_index(), coupon_names=coupons,
                 expense_unmatched=pre.get("expense_unmatched", pd.DataFrame()), live_goods_map=pre["goods_map"],
                 num_vs_items=ex)

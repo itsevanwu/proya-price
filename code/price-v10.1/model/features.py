@@ -92,6 +92,17 @@ def _roll(arr: np.ndarray, window: int, min_obs: int, how: str, q: float = 0.5, 
     return out
 
 
+def _quantity_quantile(values: np.ndarray, quantities: np.ndarray, quantile: float) -> float:
+    """等同于按件展开后取线性分位数，避免为每件商品复制一行。"""
+    order = np.argsort(values)
+    counts = np.cumsum(quantities[order])
+    rank = (counts[-1] - 1) * quantile
+    lower = np.floor(rank)
+    bounds = np.searchsorted(counts, [lower, np.ceil(rank)], side="right")
+    first, last = values[order[bounds]]
+    return float(first + (last - first) * (rank - lower))
+
+
 def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, dates, mean: dict, cfg: Config,
                 sku_peak: pd.DataFrame | None = None) -> dict:
     """两阶段峰值：单元×日 内单件到手价/零售价 的低分位。
@@ -108,15 +119,19 @@ def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, 
         q = pd.DataFrame({"r1": q["w1"] / q["n_peak"], "r2": q["w2"] / q["n_peak"], "n": q["n_peak"]}).reset_index()
     else:
         key = cfg.product.sku_key
-        it = items[[key, "pay_date", "sales", "paid", "retail"]].rename(columns={key: "sku", "pay_date": "date"})
+        it = items[[key, "pay_date", "sales", "paid", "retail", "purchase_qty"]].rename(
+            columns={key: "sku", "pay_date": "date"})
         it = it.merge(sku_map[["sku", "unit"]], on="sku")
         it = it[it["retail"] > 0]
         it["r1"] = it["sales"] / it["retail"]
         it["r2"] = it["paid"] / it["retail"]
-        g = it.groupby(["unit", "date"])
-        q = g[["r1", "r2"]].quantile(fc.peak_quantile)
-        q["n"] = g.size()
-        q = q.reset_index()
+        rows = []
+        for (unit, day), group in it.groupby(["unit", "date"]):
+            qty = group["purchase_qty"].to_numpy(float)
+            q1 = _quantity_quantile(group["r1"].to_numpy(float), qty, fc.peak_quantile)
+            q2 = _quantity_quantile(group["r2"].to_numpy(float), qty, fc.peak_quantile)
+            rows.append((unit, day, q1, q2, qty.sum()))
+        q = pd.DataFrame(rows, columns=["unit", "date", "r1", "r2", "n"])
     G, T = len(units), len(dates)
     idx = pd.MultiIndex.from_product([units, dates], names=["unit", "date"])
     q = q.set_index(["unit", "date"]).reindex(idx)
@@ -459,7 +474,8 @@ def build(pre: dict, tables: dict, cfg: Config) -> Panel:
         media, chans = media.sum(axis=-1, keepdims=True), ["ad"]
 
     # 活动元数据：达播活动的固定投入 += 该活动单元×日上的达播渠道花费
-    meta = pre["act_meta"].copy()
+    meta = pre["act_meta"]
+    meta = meta[(meta["start"] <= dates[-1]) & (meta["end"] >= dates[0])].copy()
     meta["live_spend"] = 0.0
     if live_spend:
         tidx_ = pd.Series(np.arange(T), index=dates)

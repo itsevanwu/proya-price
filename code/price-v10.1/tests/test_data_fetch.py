@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 from data_fetch import __main__ as cli
 from data_fetch.config import Config
+from model import agg
+from model.config import Config as ModelConfig
 
 
 class FetchTests(unittest.TestCase):
@@ -24,6 +26,20 @@ class FetchTests(unittest.TestCase):
                 month = path.stem[:7]
                 self.assertIn(f"pm BETWEEN '{month}' AND '{month}'", path.read_text())
             self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["start"], self.cfg.start)
+            self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["settings"]["order_quantity_version"], 1)
+
+    def test_model_rejects_mixed_order_quantity_exports(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for name in ("sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"):
+                header = "gift_mapping_version,order_quantity_version\n1,1\n"
+                if name == "sku_attr":
+                    header = "gift_mapping_version\n1\n"
+                (path / f"{name}.csv").write_text(header)
+            cfg = ModelConfig()
+            cfg.source.data_dir = tmp
+            with self.assertRaisesRegex(ValueError, "主品计件口径不一致"):
+                agg.load_tables(cfg)
 
     def test_recursive_split(self):
         from types import SimpleNamespace

@@ -36,6 +36,7 @@ class PromoCalendarTest(unittest.TestCase):
         ], columns=["seq_no", "clean_action", "source_channel", "product_scope", "scope", "series_line"])
         rows["start_date"] = rows["end_date"] = "2024-04-18"
         rows["activity_name"] = rows["seq_no"]
+        rows["is_big_promo"] = rows["seq_no"].eq("base").astype(int).astype(str)
         promos = io_loaders.clean("promotions", rows)
         attr = pd.DataFrame({"sku": ["红宝石精华", "红宝石微珠精华"], "series": ["红宝石", "红宝石"]})
         days, meta = preprocess.promo_activities(promos, attr, cfg, {})
@@ -44,6 +45,7 @@ class PromoCalendarTest(unittest.TestCase):
             ("legacy", "红宝石精华"), ("legacy", "红宝石微珠精华"),
         })
         self.assertEqual(set(meta.act_id), {"base", "exception", "legacy", "platform"})
+        self.assertTrue(meta.set_index("act_id").loc["base", "is_event"])
         self.assertTrue(meta.set_index("act_id").loc["platform", "is_event"])
 
 

@@ -237,6 +237,7 @@ class McConfig:
     """汇总 CSV 的来源信息；无清单的旧数据沿用历史默认值。"""
     tables: dict = field(default_factory=lambda: dict(erp_detail=True, erp_main=True, self_live=True))
     channel_cols: dict = field(default_factory=lambda: {"货架": "shelf", "自播": "self", "李佳琦": "ljq", "二梯队达播": "t2"})
+    order_quantity_version: int | None = None
 
 
 @dataclass

@@ -28,6 +28,7 @@ from datetime import date, timedelta
 from .config import Config
 
 NUM_RE = "^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$"
+ORDER_QUANTITY_VERSION = 1
 
 
 def N(expr: str) -> str:
@@ -222,7 +223,9 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
         joins.append("LEFT JOIN sl ON o.oid = sl.sub_order")
         chan = f"CASE WHEN sl.sub_order IS NOT NULL THEN '自播' ELSE {chan} END"
     ctes.append(f"""o5 AS (
-  SELECT o.*, {chan} AS channel, 1.0 - o.refund_frac AS keep, 1 AS k
+  SELECT o.*, {chan} AS channel, 1.0 - o.refund_frac AS keep, 1 AS k,
+         CASE WHEN qty >= 1 AND qty = FLOOR(qty) THEN 1 ELSE 0 END AS has_purchase_qty,
+         CASE WHEN qty >= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS purchase_qty
   FROM o4 o {' '.join(joins)}
 )""")
     # 产品主数据：编码去后缀、去重（未删除、有成本优先）、主品/赠品
@@ -242,7 +245,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
               WHEN product_type IN ({_in(pc.main_types)}) OR retail_price > 0 THEN 'main' ELSE 'unknown' END AS prole
   FROM p0 WHERE rn = 1
 )""")
-    # 拆件：product_codes 用 | 分隔，同码出现两次 = 2 件
+    # 先拆一份中的商品码。ERP 购买份数在角色确定后应用到主品。
     ctes.append(f"""rules_distinct AS (
   SELECT DISTINCT TRIM(final_code_combination) AS combination,
          {S('main_product_code')} AS main_codes, {S('gift_product_code')} AS gift_codes
@@ -271,7 +274,11 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   FROM it0 i LEFT JOIN p1 p ON i.code_norm = p.code_norm
 )""")
     ctes.append("gift AS (SELECT oid, SUM(COALESCE(product_cost, 0.0)) AS gift_cost_order FROM it1 WHERE prole = 'gift' GROUP BY oid)")
-    ctes.append("mainw AS (SELECT oid, AVG(retail_price) AS avg_rp, COUNT(1) AS n_main FROM it1 WHERE prole = 'main' GROUP BY oid)")
+    ctes.append("""mainw AS (
+  SELECT oid, AVG(retail_price) AS avg_rp, COUNT(1) AS n_main,
+         MAX(CASE WHEN mapped_role IS NOT NULL THEN 1 ELSE 0 END) AS has_gift_mapping
+  FROM it1 WHERE prole = 'main' GROUP BY oid
+)""")
     ctes.append("""it2 AS (
   SELECT i.oid, i.code_norm, i.retail_price, i.product_cost, i.sku, i.series, i.third_category,
          COALESCE(i.retail_price, mw.avg_rp, 1.0) AS w_raw, 1 AS k
@@ -283,7 +290,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   FROM it2 WHERE product_cost IS NOT NULL AND retail_price > 0
 )""")
     ctes.append("""it3a AS (
-  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category,
+  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category, o.purchase_qty,
          i.retail_price, i.product_cost, CASE WHEN ws.ws > 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
          COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
          o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
@@ -292,11 +299,11 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   LEFT JOIN gift g ON i.oid = g.oid JOIN cr ON i.k = cr.k
 )""")
     ctes.append("""it3 AS (
-  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w,
+  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w, purchase_qty,
          total_amount * w AS sales, paid_src * w AS paid, commission * w AS comm, platform_funded * w AS pfund,
          gift_cost_order * w AS gift_cost, pfee_o * w AS pfee,
-         COALESCE(product_cost, retail_price * cost_rate) AS cogs,
-         COALESCE(retail_price, total_amount * w) AS retail
+         COALESCE(product_cost, retail_price * cost_rate) * purchase_qty AS cogs,
+         COALESCE(retail_price * purchase_qty, total_amount * w) AS retail
   FROM it3a
 )""")
     return "WITH " + ",\n".join(ctes)
@@ -314,20 +321,21 @@ def q_sku_day(cfg: Config, start: str, end: str) -> str:
     known = _in([c for c, _ in chans])
     ch_cols = []
     for c, suf in chans:
-        ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN keep ELSE 0.0 END) AS units_{suf}")
+        ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN purchase_qty * keep ELSE 0.0 END) AS units_{suf}")
         ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN paid * keep ELSE 0.0 END) AS paid_{suf}")
-    ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN keep ELSE 0.0 END) AS units_other")
+    ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN purchase_qty * keep ELSE 0.0 END) AS units_other")
     ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN paid * keep ELSE 0.0 END) AS paid_other")
     return base_ctes(cfg, start, end) + f"""
-SELECT 1 AS gift_mapping_version, sku, pay_date AS dt,
-       SUM(keep) AS units, COUNT(1) AS units_gross, SUM(w) AS orders_gross, SUM(w * (1.0 - keep)) AS refund_orders,
+SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version, sku, pay_date AS dt,
+       SUM(purchase_qty * keep) AS units, SUM(purchase_qty) AS units_gross,
+       SUM(w) AS orders_gross, SUM(w * (1.0 - keep)) AS refund_orders,
        SUM(retail * keep) AS retail, SUM(sales * keep) AS sales, SUM(paid * keep) AS paid, SUM(comm * keep) AS comm,
        SUM(pfund * keep) AS pfund, SUM(gift_cost * keep) AS gift_cost, SUM(cogs * keep) AS cogs,
        SUM(COALESCE(pfee, 0.0) * keep) AS pfee,
        SUM(CASE WHEN pfee IS NOT NULL THEN paid * keep ELSE 0.0 END) AS pfee_base,
-       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN sales / retail END, {q}) AS peak1,
-       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN paid / retail END, {q}) AS peak2,
-       SUM(CASE WHEN retail > 0 THEN 1 ELSE 0 END) AS n_peak,
+       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN sales / retail END, purchase_qty, {q}) AS peak1,
+       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN paid / retail END, purchase_qty, {q}) AS peak2,
+       SUM(CASE WHEN retail > 0 THEN purchase_qty ELSE 0.0 END) AS n_peak,
        {(','+chr(10)+'       ').join(ch_cols)}
 FROM it3{_chan_where(cfg)} GROUP BY sku, pay_date"""
 
@@ -335,20 +343,23 @@ FROM it3{_chan_where(cfg)} GROUP BY sku, pay_date"""
 def q_code_day(cfg: Config, start: str, end: str) -> str:
     """产品编码（10 码）× 日 的成交件数和成交额（不扣退款：退款不改变成交价），用于按"每个编码的最高成交价"定常态日。"""
     return base_ctes(cfg, start, end) + f"""
-SELECT 1 AS gift_mapping_version, code_norm AS code, sku, pay_date AS dt, COUNT(1) AS n, SUM(paid) AS paid, SUM(sales) AS sales
+SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
+       code_norm AS code, sku, pay_date AS dt, SUM(purchase_qty) AS n, SUM(paid) AS paid, SUM(sales) AS sales
 FROM it3{_chan_where(cfg)} GROUP BY code_norm, sku, pay_date"""
 
 
 def q_sku_attr(cfg: Config, start: str, end: str) -> str:
     return base_ctes(cfg, start, end) + f"""
-SELECT 1 AS gift_mapping_version, sku, MAX(series) AS series, MAX(third_category) AS third_category,
-       SUM(paid * keep) AS paid_total, SUM(keep) AS units_total
+SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
+       sku, MAX(series) AS series, MAX(third_category) AS third_category,
+       SUM(paid * keep) AS paid_total, SUM(purchase_qty * keep) AS units_total
 FROM it3{_chan_where(cfg)} GROUP BY sku"""
 
 
 def q_goods_map(cfg: Config, start: str, end: str) -> str:
-    return base_ctes(cfg, start, end) + """
-SELECT 1 AS gift_mapping_version, goods_id, sku, COUNT(1) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
+    return base_ctes(cfg, start, end) + f"""
+SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version, goods_id, sku,
+       SUM(purchase_qty) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
 
 
 def q_channel_counts(cfg: Config, start: str, end: str) -> str:
@@ -402,18 +413,22 @@ itc AS (
 ),
 nm AS (
   SELECT 1 AS k, COUNT(1) AS orders_with_main,
-         SUM(CASE WHEN o.qty IS NOT NULL THEN 1 ELSE 0 END) AS num_known,
-         SUM(CASE WHEN o.qty IS NOT NULL AND o.qty = mw.n_main THEN 1 ELSE 0 END) AS num_eq_main_items
+         SUM(o.has_purchase_qty) AS orders_with_purchase_qty,
+         SUM(CASE WHEN o.purchase_qty > 1 THEN 1 ELSE 0 END) AS multi_pack_orders,
+         SUM(CASE WHEN o.purchase_qty > 1 AND mw.has_gift_mapping = 0
+                   AND o.product_codes RLIKE '[|,]' THEN 1 ELSE 0 END) AS multi_pack_unmapped_combos
   FROM mainw mw JOIN o5 o ON mw.oid = o.oid
 ){sl}
-SELECT 1 AS gift_mapping_version, raw.orders_raw, plat.orders_platform, plat.orders_platform - dd.orders_dedup AS dup_oid_rows, dd.orders_dedup,
+SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
+       raw.orders_raw, plat.orders_platform, plat.orders_platform - dd.orders_dedup AS dup_oid_rows, dd.orders_dedup,
        e.erp_matched, e.erp_main_matched, e.presale_unpaid_orders, e.presale_unpaid_amount,
        e.share_both, e.share_equal, e.share_diff_amount,
        r.orders_kept, r.refund_full_orders, r.refund_partial_orders, r.refund_status5_but_erp_no_refund,
        r.erp_refund_but_status_not5, r.commission_imputed_orders,
        itc.items_total, itc.items_unmatched, itc.items_cost_missing,
        itc.gift_mapped_orders, r.orders_kept - itc.gift_mapped_orders AS gift_fallback_orders, itc.main_to_gift, itc.gift_cost_missing,
-       nm.orders_with_main, nm.num_known, nm.num_eq_main_items{', slc.self_live_suborders, slc.self_live_matched' if sl else ''}
+       nm.orders_with_main, nm.orders_with_purchase_qty, nm.multi_pack_orders, nm.multi_pack_unmapped_combos
+       {', slc.self_live_suborders, slc.self_live_matched' if sl else ''}
 FROM raw JOIN plat ON raw.k = plat.k JOIN dd ON raw.k = dd.k JOIN e ON raw.k = e.k JOIN r ON raw.k = r.k
 JOIN itc ON raw.k = itc.k JOIN nm ON raw.k = nm.k{' JOIN slc ON raw.k = slc.k' if sl else ''}"""
 

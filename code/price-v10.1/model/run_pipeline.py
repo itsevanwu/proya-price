@@ -23,6 +23,9 @@ import pandas as pd
 from . import checks, features, io_loaders, preprocess
 from .config import Config, apply_spec, spec_summary
 
+TRAIN_START = "2024-01-01"
+TRAIN_END = "2025-12-31"
+
 
 def _save(out: Path, name: str, df: pd.DataFrame):
     df.to_csv(out / f"{name}.csv", index=False, encoding="utf-8-sig")
@@ -74,6 +77,8 @@ def main(argv=None):
         cfg.scope.model_channels = None
     if a.cross:
         cfg.feature.use_cross = a.cross == "on"
+    if a.source != "synth":
+        cfg.scope.start, cfg.scope.end = TRAIN_START, TRAIN_END
     if a.start:
         cfg.scope.start = a.start
     if a.end:
@@ -111,7 +116,8 @@ def main(argv=None):
 
     pre = preprocess.build(tables, cfg)
     P = features.build(pre, tables, cfg)
-    print(f"[{time.time() - t0:.0f}s] 面板：{len(P.units)} 个单元 × {len(P.dates)} 天；"
+    train_start, train_end = P.dates[0].date().isoformat(), P.dates[-1].date().isoformat()
+    print(f"[{time.time() - t0:.0f}s] 面板：{train_start} 至 {train_end}，{len(P.units)} 个单元 × {len(P.dates)} 天；"
           f"广告渠道 {P.media_names}；达播变量 {P.live_vars}；控制变量 {P.control_names}")
     _save(out, "sku_tiering", pre["tiers"].merge(P.sku_map[["sku", "unit"]].rename(columns={"unit": "unit_model"}),
                                                  on="sku", how="left"))  # unit_model 为空 = 稀疏单元被剔除
@@ -183,6 +189,8 @@ def main(argv=None):
     with open(out / "config.pkl", "wb") as f:  # 建模时的全部设定：方案模拟、回测复用
         pickle.dump(cfg, f)
     (out / "run_info.json").write_text(json.dumps(dict(quick=a.quick, units=P.units, treatments=names,
+                                                       train_start=train_start, train_end=train_end,
+                                                       order_quantity_basis=pre["log"]["order_quantity_basis"],
                                                        kpi_transform=cfg.model.kpi_transform, spec=a.spec,
                                                        settings={**spec_summary(cfg), **({"mcmc": [cfg.model.quick[k] for k in
                                                                  ("n_chains", "n_adapt", "n_burnin", "n_keep")]} if a.quick else {})},

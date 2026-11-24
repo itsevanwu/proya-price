@@ -330,7 +330,7 @@ def generate(cfg: Config, seed: int = 2025, orders_scale: float = 1.0) -> dict:
             if part:
                 partial_units += 1
         r_amt = share_o if full else (share_o / n if part else 0.0)
-        r_num = n if full else (1 if part else 0)
+        r_num = int(full)  # 生成器把整份的组成写入码串，每笔购买一份。部分退款按金额处理。
         rs_order = 5 if full else (int(rng.choice([1, 2, 3, 4])) if rng.random() < 0.003 else 0)
         rt = ((day + pd.Timedelta(seconds=sec) + pd.Timedelta(days=int(rng.integers(1, 10)))).strftime("%Y-%m-%d %H:%M:%S")
               if (full and rng.random() > 0.1) else "")
@@ -355,7 +355,7 @@ def generate(cfg: Config, seed: int = 2025, orders_scale: float = 1.0) -> dict:
             ts = 80
         else:
             ts = int(rng.choice([70, 80], p=[0.3, 0.7]))
-        erp_d.append(dict(oid=oid, tid=oid, goods_id=gid, num=str(n), price=f"{rp[idx[0]]:.4f}",
+        erp_d.append(dict(oid=oid, tid=oid, goods_id=gid, num="1", price=f"{rp[idx[0]]:.4f}",
                           share_amount=f"{share_o:.4f}", total_amount=f"{total:.4f}", refund_amount=f"{r_amt:.4f}",
                           refund_num=r_num, refund_status=5 if (full or part) else 0, trade_status=ts,
                           pay_time=pt, platform_name="淘宝", brand="珀莱雅", _unpaid=unpaid or ""))
