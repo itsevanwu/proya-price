@@ -20,6 +20,7 @@ from .config import Config
 
 SUM_KEYS = {"checks": None, "channel_counts": ["channel"], "platform_counts": ["platform_name"],
             "refund_status_counts": ["refund_status"], "coupons": ["coupon"], "goods_map": ["goods_id", "sku"]}
+CHUNK_SUMMARIES = ("sku_attr", *SUM_KEYS)
 ORDER_RESULTS = ("sku_day", "sku_attr", "code_day", "goods_map", "checks")
 
 
@@ -35,7 +36,7 @@ def _read(d: Path, name: str) -> pd.DataFrame | None:
     else:
         return None
     df.columns = [c.strip().lower() for c in df.columns]
-    return df.drop(columns=[c for c in df.columns if c == "_chunk"])
+    return df if name in CHUNK_SUMMARIES else df.drop(columns="_chunk", errors="ignore")
 
 
 def _num(df: pd.DataFrame, skip=()) -> pd.DataFrame:
@@ -100,16 +101,15 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
     if len(versions) != 1 or (expected is not None and expected not in versions):
         raise ValueError("同一批汇总的主品计件口径不一致，请重新生成汇总")
     cfg.mc.order_quantity_version = versions.pop()
-    # 按块汇总的计数表：本地再合计
+    # 保留计数表的分块日期，由各次建模或回测按范围合计。
     agg["sku_day"] = _num(agg["sku_day"], skip=("sku", "dt"))
-    agg["sku_attr"] = _num(agg["sku_attr"], skip=("sku", "series", "third_category"))
+    agg["sku_attr"] = _num(agg["sku_attr"], skip=("sku", "series", "third_category", "_chunk"))
     if agg.get("code_day") is not None:
         agg["code_day"] = _num(agg["code_day"], skip=("code", "sku", "dt"))
     for name, keys in SUM_KEYS.items():
         if agg.get(name) is None:
             continue
-        df = _num(agg[name], skip=tuple(keys or ()))
-        agg[name] = df.sum(numeric_only=True).to_frame().T if keys is None else df.groupby(keys, as_index=False).sum(numeric_only=True)
+        agg[name] = _num(agg[name], skip=(*(keys or ()), "_chunk"))
 
     # 给特征代码用的"原表"
     ex = _num(agg["expense_day"], skip=("dt", "big_product_name"))
@@ -138,6 +138,25 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
     if lf.exists():
         tables["live_fees"] = io_loaders.clean("live_fees", pd.read_csv(lf, dtype=str, keep_default_na=False))
     return tables
+
+
+def _scope_summaries(agg: dict, cfg: Config) -> dict:
+    summaries = agg.copy()
+    for name in CHUNK_SUMMARIES:
+        df = agg.get(name)
+        if df is None:
+            continue
+        if "_chunk" in df:
+            bounds = df["_chunk"].str.extract(r"^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$")
+            # 旧手工导出的计数表可能没有日期。部分重叠块只能按整块使用。
+            included = bounds[0].isna() | (bounds[0].le(cfg.scope.end) & bounds[1].ge(cfg.scope.start))
+            df = df.loc[included].drop(columns="_chunk")
+        if name in SUM_KEYS:
+            keys = SUM_KEYS[name]
+            df = (df.sum(numeric_only=True).to_frame().T if keys is None
+                  else df.groupby(keys, as_index=False).sum(numeric_only=True))
+        summaries[name] = df
+    return summaries
 
 
 def _log_from_checks(agg: dict) -> dict:
@@ -210,7 +229,7 @@ def _keep_channels(sd: pd.DataFrame, cfg: Config, inv: dict, money: list, log: d
 
 
 def build_pre(tables: dict, cfg: Config) -> dict:
-    agg = tables["_agg"]
+    agg = _scope_summaries(tables["_agg"], cfg)
     log = _log_from_checks(agg)
     log["order_quantity_basis"] = "ERP num" if cfg.mc.order_quantity_version == 1 else "旧汇总按编码位置计件"
     products = preprocess.clean_products(tables["products"], cfg)

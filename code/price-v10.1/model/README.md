@@ -6,35 +6,37 @@
 
 ## 安装与运行
 
+从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg/`、`input/out_checks/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
+
 ```bash
 pip install "google-meridian==2.2.0" pandas numpy statsmodels pyarrow openpyxl sqlalchemy "plotly>=5"
 # Python 3.11+；CPU 可跑，GPU 更快
 
 # 1. 合成数据跑通（含真值对照；--quick 约 5 分钟，正式采样在 2 核 CPU 上约 10 分钟）
-python -m proya_mmm.run_pipeline --source synth --out ./out_synth --quick
+python -m model.run_pipeline --source synth --out ./result/synth --quick
 
 # 2. 真实数据：先只做数据检查
-python -m proya_mmm.run_pipeline --source csv --data-dir ./data_raw --checks-only --out ./out
+python -m model.run_pipeline --source csv --data-dir ./input/data_raw --checks-only
 
 # 3. 快速建模跑通，再正式建模
-python -m proya_mmm.run_pipeline --source csv --data-dir ./data_raw --quick --out ./out_quick
-python -m proya_mmm.run_pipeline --source csv --data-dir ./data_raw --out ./out
+python -m model.run_pipeline --source csv --data-dir ./input/data_raw --quick --out ./result/quick
+python -m model.run_pipeline --source csv --data-dir ./input/data_raw --out ./result/model
 
 # 4. 敏感性
-python -m proya_mmm.run_pipeline ... --no-event-controls      # 不放大促虚拟变量
-python -m proya_mmm.run_pipeline ... --baseline mode          # 基准价改用众数口径
-python -m proya_mmm.run_pipeline ... --baseline quantile      # 基准价改用分位口径
-python -m proya_mmm.run_pipeline ... --media-share 0.05 --media-share-sd 0.02   # 广告贡献先验
+python -m model.run_pipeline ... --no-event-controls      # 不放大促虚拟变量
+python -m model.run_pipeline ... --baseline mode          # 基准价改用众数口径
+python -m model.run_pipeline ... --baseline quantile      # 基准价改用分位口径
+python -m model.run_pipeline ... --media-share 0.05 --media-share-sd 0.02   # 广告贡献先验
 
 # 5. 滚动回测（检验模型的预测能力；每个切点训练一次，耗时 = 折数 × 一次建模）
-python -m proya_mmm.backtest --source csv --data-dir ./data_raw --out ./out_backtest \
+python -m model.backtest --source csv --data-dir ./input/data_raw --out ./result/backtest \
     --cutoffs 2025-12-31,2026-03-31,2026-06-30 --horizon-days 61 --quick
 
 # 6. 待审批方案
-python -m proya_mmm.run_pipeline ... --plans pending_plans.csv
+python -m model.run_pipeline ... --plans pending_plans.csv
 ```
 
-`data_raw/` 下放：
+`input/data_raw/` 下放：
 
 | 文件 | 来源 | 必需 |
 |---|---|---|
@@ -65,17 +67,19 @@ python -m proya_mmm.run_pipeline ... --plans pending_plans.csv
 # 2a. 能用 pyodps 连 MaxCompute：自动执行并拉取
 pip install pyodps
 export ODPS_ACCESS_ID=... ODPS_ACCESS_KEY=... ODPS_PROJECT=... ODPS_ENDPOINT=...
-python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./data_agg_test   # 先拉一个月试
-python -m data_fetch --out ./data_agg_live
-# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 data_agg_live/<名称>/<起始日>_<结束日>.csv
-python -m data_fetch --render-only --out ./sql_rendered
-# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 data_agg_live/ 下）
-python -m model.run_pipeline --source agg --data-dir ./data_agg_live --checks-only --out ./out
-python -m model.run_pipeline --source agg --data-dir ./data_agg_live --out ./out
-python -m model.backtest --source agg --data-dir ./data_agg_live --out ./out_backtest
+python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./input/data_agg_test   # 先拉一个月试
+python -m data_fetch
+# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 input/data_agg/<名称>/<起始日>_<结束日>.csv
+python -m data_fetch --render-only --out ./input/sql_rendered
+# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 input/data_agg/ 下）
+python -m model.run_pipeline --source agg --checks-only
+python -m model.run_pipeline --source agg
+python -m model.backtest --source agg
 ```
 
 拉回本地的结果：`sku_day`（单品×日的件数、金额、成本、平台费、峰值分位数、分渠道件数）、`sku_attr`、`goods_map`、`expense_day`、`checks` 等计数表，以及产品主数据、活动排期、达播排期三张小表。没有订单级明细离开 MaxCompute。
+
+默认汇总覆盖 2024-01-01 至 2026-09-30。直接使用项目默认汇总训练时，训练截止于 2025-12-31。数据检查验证完整汇总，滚动回测按每一折的切点留出测试期销量。
 
 **验证**：同一套 SQL 在 DuckDB 上（经 sqlglot 从 Hive 语法转写）对合成数据执行，与明细模式比对：件数、金额、成本、佣金、广告、达播变量、活动和固定投入完全一致；平台费差 0.008%（跨月主订单）；折扣力度相关 0.997–0.999（SQL 用近似分位数，长尾单元的峰值按单品件数加权）。独立取数程序已用 2026-06-01 的真实数据完成新旧 SQL 对账，并通过模型读入检查。
 
@@ -266,10 +270,10 @@ Meridian 内部把媒体变量除以 `population × 全体中位数` 后再过 H
 核对后**没有改**的地方：优惠变量系数在单元间的差异先验（Meridian 默认 HalfNormal(5)，看起来很宽，但后验 `xi_n` 只有 0.003–0.008，数据已经把它压到接近共享）；反事实、回测、方案模拟调用 Meridian 的方式。
 
 ```bash
-python -m proya_mmm.run_pipeline --source agg --data-dir ./data_agg --out ./out_v10 --mcmc 4,1000,1000,1000
-python -m proya_mmm.run_pipeline ... --spec v9            # 还原 v9.1 的设定（同一份数据、同一个种子，结果与 v9.1 逐值相同）
-python -m proya_mmm.run_pipeline ... --media-scale spend  # 改为除以单元自身日均花费（各单元相对自己平时的投放水平饱和）
-python -m proya_mmm.run_pipeline ... --sigma geo          # 每个单元各自的残差标准差
+python -m model.run_pipeline --source agg --mcmc 4,1000,1000,1000
+python -m model.run_pipeline ... --spec v9            # 还原 v9.1 的设定（同一份数据、同一个种子，结果与 v9.1 逐值相同）
+python -m model.run_pipeline ... --media-scale spend  # 改为除以单元自身日均花费（各单元相对自己平时的投放水平饱和）
+python -m model.run_pipeline ... --sigma geo          # 每个单元各自的残差标准差
 ```
 
 旧结果目录里的 `mmm.pkl` 仍可直接用于方案模拟和出报告（模型已经估好，不受新设定影响）。
@@ -289,7 +293,7 @@ Meridian 自带的图按 KPI 原值计算、只面向广告；这里的 KPI 是 
 - **基础销量再拆解**：在去掉促销力度和广告之后，依次再去掉大促变量、爆发日（置 0）、季节、星期（换成全期平均），五部分之和等于第 2 部分的「基础销量」。因为是乘法模型，结果与去掉的先后顺序有关（大促在前）。
 - **广告响应曲线**：0 倍（全停）和 2 倍超出历史范围，两端只看形状。`--ad-mode control` 时按控制变量 `ad_log` 换算，同样能画。
 - **力度响应曲线**：只动有超额力度（直降 + 叠券 > 0.5 个点）的日子，1 倍 = 历史实际，> 1 倍是外推；平均实收按传导系数换算（同方案模拟），不含活动固定投入。每个单元 7 次反事实，单元多、样本多时较慢，可用 `--skip-curves` 跳过。
-- 前三张从 `mmm.pkl` 计算并缓存；力度响应曲线需要面板数据，由 `run_pipeline` 算出。**旧结果目录不用重新建模**：运行一次 `python -m proya_mmm.scenario --out 结果目录 --plans 方案表.csv ...` 会补算力度响应曲线并重出报告；只运行 `python -m proya_mmm.report --out 结果目录` 则补另外三张。
+- 前三张从 `mmm.pkl` 计算并缓存；力度响应曲线需要面板数据，由 `run_pipeline` 算出。**旧结果目录不用重新建模**：运行一次 `python -m model.scenario --out 结果目录 --plans 方案表.csv ...` 会补算力度响应曲线并重出报告；只运行 `python -m model.report --out 结果目录` 则补另外三张。
 
 合成数据上看到的（4 链 × 300）：大促窗口内大促变量占 19.3%、促销力度占 8.5%；广告的边际每千元件数约为平均的 0.42（已在递减区间）；促销系数的后验 sd 不到先验的 2%（由数据决定），广告贡献占比的后验宽度几乎没变（sd 是先验的 97%，位置略有上移），数据提供的信息很少。合成数据的力度响应曲线利润全程为负，是成本参数随意设定造成的，不代表真实结论。
 
@@ -341,7 +345,7 @@ code_price 的基准价最接近真值；top_price 的增量更接近真值，�
 ### 方案模拟（不重新建模）
 
 ```bash
-python -m proya_mmm.scenario --out ./out_v9 --plans ./my_plans.csv --source agg --data-dir ./data_agg
+python -m model.scenario --out ./result/model_v9 --plans ./my_plans.csv --source agg --data-dir ./input/data_agg
 ```
 
 用结果目录里的 `mmm.pkl` 和 `config.pkl`（建模设定）直接评估方案，几分钟出结果，并更新 `report.html` 第 5 部分。方案表格式见 `pending_plans_example.csv`：业务口径填 规范到手价 / RSP、极限到手价 / RSP；窗口选一个可比的历史时段。
@@ -362,14 +366,14 @@ v7 在真实数据上没有收敛（R-hat 最大 499，最差的是广告参数 
 
 ```bash
 # 快速检查（看 R-hat 方向）
-python -m proya_mmm.run_pipeline --source agg --out ./out_v8_test --mcmc 4,300,300,300
+python -m model.run_pipeline --source agg --out ./result/model_v8_test --mcmc 4,300,300,300
 # 广告参数仍不收敛时的退路
-python -m proya_mmm.run_pipeline --source agg --out ./out_v8_ctrl --mcmc 4,300,300,300 --ad-mode control
+python -m model.run_pipeline --source agg --out ./result/model_v8_ctrl --mcmc 4,300,300,300 --ad-mode control
 # 正式运行；换种子复核
-python -m proya_mmm.run_pipeline --source agg --out ./out_v8 --mcmc 4,1000,1000,1000
-python -m proya_mmm.run_pipeline --source agg --out ./out_v8_s11 --mcmc 4,1000,1000,1000 --seed 11
+python -m model.run_pipeline --source agg --out ./result/model_v8 --mcmc 4,1000,1000,1000
+python -m model.run_pipeline --source agg --out ./result/model_v8_s11 --mcmc 4,1000,1000,1000 --seed 11
 # 与简化前对比
-python -m proya_mmm.run_pipeline --source agg --out ./out_v7spec --spec v7
+python -m model.run_pipeline --source agg --out ./result/model_v7spec --spec v7
 ```
 
 合成数据快速检查（2 链 × 150，真值对比）：
@@ -392,8 +396,8 @@ python -m proya_mmm.run_pipeline --source agg --out ./out_v7spec --spec v7
 `run_pipeline` 跑完会自动生成 `out/report.html`（离线可打开，双击即可）。也可以单独生成，或加上回测结果：
 
 ```bash
-python -m proya_mmm.report --out ./out --backtest ./out_backtest
-python -m proya_mmm.report --out ./out --meridian-summary   # 另生成 Meridian 自带报告（广告视角）
+python -m model.report --out ./result/model --backtest ./result/backtest
+python -m model.report --out ./result/model --meridian-summary   # 另生成 Meridian 自带报告（广告视角）
 ```
 
 | 部分 | 图 |

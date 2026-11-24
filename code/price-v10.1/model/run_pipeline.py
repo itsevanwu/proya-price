@@ -1,8 +1,8 @@
 """命令行入口。
 
-python -m proya_mmm.run_pipeline --source synth --out ./out_synth --quick
-python -m proya_mmm.run_pipeline --source csv --data-dir ./data_raw --checks-only --out ./out
-python -m proya_mmm.run_pipeline --source csv --data-dir ./data_raw --out ./out
+python -m model.run_pipeline --source synth --out ./result/synth --quick
+python -m model.run_pipeline --source agg --checks-only
+python -m model.run_pipeline --source agg
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import checks, features, io_loaders, preprocess
-from .config import Config, apply_spec, spec_summary
+from .config import AGG_DATA_DIR, INPUT_CHECKS_DIR, MODEL_RESULT_DIR, Config, apply_spec, spec_summary
 
 TRAIN_START = "2024-01-01"
 TRAIN_END = "2025-12-31"
@@ -34,10 +34,10 @@ def _save(out: Path, name: str, df: pd.DataFrame):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
-    ap.add_argument("--data-dir", default="./data_raw")
+    ap.add_argument("--data-dir", help="汇总默认 input/data_agg，明细默认 input/data_raw")
     ap.add_argument("--start")
     ap.add_argument("--end")
-    ap.add_argument("--out", default="./out")
+    ap.add_argument("--out", help="建模默认 result/model；只做检查默认 input/out_checks")
     ap.add_argument("--quick", action="store_true", help="少量 MCMC 样本，用于跑通")
     ap.add_argument("--checks-only", action="store_true")
     ap.add_argument("--no-event-controls", action="store_true")
@@ -83,7 +83,10 @@ def main(argv=None):
         cfg.scope.start = a.start
     if a.end:
         cfg.scope.end = a.end
-    cfg.source.data_dir = a.data_dir
+    if a.data_dir is not None:
+        cfg.source.data_dir = a.data_dir
+    elif a.source == "agg":
+        cfg.source.data_dir = AGG_DATA_DIR
     if a.no_event_controls:
         cfg.feature.use_event_controls = False
     if a.baseline:
@@ -96,7 +99,7 @@ def main(argv=None):
         c, ad, bi, kp = (int(v) for v in a.mcmc.split(","))
         cfg.model.n_chains, cfg.model.n_adapt, cfg.model.n_burnin, cfg.model.n_keep = c, ad, bi, kp
         a.quick = False
-    out = Path(a.out)
+    out = Path(a.out or (INPUT_CHECKS_DIR if a.checks_only else MODEL_RESULT_DIR))
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
@@ -108,7 +111,10 @@ def main(argv=None):
         truth = res["truth"]
     elif a.source == "agg":  # MaxCompute 汇总结果（fetch_mc.py 的输出）
         from . import agg
-        tables = agg.load_tables(cfg, start=a.start, end=a.end, all_channels=a.all_channels)
+        end = a.end
+        if not a.checks_only and end is None and Path(cfg.source.data_dir).resolve() == Path(AGG_DATA_DIR).resolve():
+            end = TRAIN_END  # 默认汇总也包含 2026 年留作回测的数据。
+        tables = agg.load_tables(cfg, start=a.start, end=end, all_channels=a.all_channels)
     else:
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)
@@ -199,7 +205,7 @@ def main(argv=None):
         from . import report
         print(f"[{time.time() - t0:.0f}s] 报告：{report.build(out, cfg)}")
     except Exception as e:  # noqa: BLE001
-        print(f"报告生成失败（不影响结果文件）：{e!r}；可单独运行 python -m proya_mmm.report --out {out}")
+        print(f"报告生成失败（不影响结果文件）：{e!r}；可单独运行 python -m model.report --out {out}")
     print(f"[{time.time() - t0:.0f}s] 完成。输出在 {out}")
 
 

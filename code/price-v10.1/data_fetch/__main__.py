@@ -176,7 +176,7 @@ def main(argv=None):
         parser.error(f"未知或不可用的结果。可选值：{', '.join(available)}")
     names = [n for n in available if n in selected]
     if args.render_only:
-        render(cfg, Path(args.out or "./sql_rendered"), names)
+        render(cfg, Path(args.out or "./input/sql_rendered"), names)
     else:
         fetch(cfg, Path(cfg.out), names)
 

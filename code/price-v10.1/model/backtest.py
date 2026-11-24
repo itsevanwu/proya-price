@@ -1,10 +1,9 @@
 """滚动回测：每一折只用切点之前的销量训练，预测之后一段时间的销量，与实际对比。
 
 做法
-- 每一折把数据截到测试期末（模型完全看不到测试期之后的数据），测试期的单元×日用 Meridian 的
-  holdout 留出：不参与估计，但模型照常给出预测。
-- 优惠力度、活动排期、广告花费在测试期是已知输入（实际做方案时这些都是事先定好的），
-  只有销量是被预测的。
+- 每折的日级面板截至测试期末，Meridian 用 holdout 留出测试期的销量。
+- 历史回测使用测试期实际记录的优惠力度、活动排期和广告花费。平台爆发日也按实际销量识别。
+- 链接映射及计数按相交的取数块汇总。切到月中时，跨边界的月度取数块以整块计入。
 - 预测分布 = 后验期望 + 观测噪声（对数尺度上的 σ），换算回件数；用来算 80% 区间覆盖率。
 
 指标（都只算测试期）
@@ -15,8 +14,8 @@
 - 对照：朴素预测（每个单元用训练期最后 28 天的日均件数），模型应明显好于它
 
 用法
-python -m proya_mmm.backtest --source synth --out ./out_backtest --quick
-python -m proya_mmm.backtest --source csv --data-dir ./data_raw --out ./out_backtest \
+python -m model.backtest --source synth --out ./result/backtest_synth --quick
+python -m model.backtest --source agg \
     --cutoffs 2025-12-31,2026-03-31,2026-06-30 --horizon-days 61
 """
 from __future__ import annotations
@@ -36,7 +35,7 @@ import numpy as np
 import pandas as pd
 
 from . import features, io_loaders, preprocess
-from .config import Config, apply_spec, spec_summary
+from .config import AGG_DATA_DIR, BACKTEST_RESULT_DIR, Config, apply_spec, spec_summary
 
 
 def predictive_draws(mmm, P, cfg: Config, seed: int = 0) -> np.ndarray:
@@ -151,10 +150,10 @@ def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
-    ap.add_argument("--data-dir", default="./data_raw")
+    ap.add_argument("--data-dir", help="汇总默认 input/data_agg，明细默认 input/data_raw")
     ap.add_argument("--start")
     ap.add_argument("--end")
-    ap.add_argument("--out", default="./out_backtest")
+    ap.add_argument("--out", default=BACKTEST_RESULT_DIR)
     ap.add_argument("--cutoffs", default="2025-12-31,2026-03-31,2026-06-30",
                     help="训练截至日，逗号分隔；每个切点之后 horizon-days 天为测试期")
     ap.add_argument("--horizon-days", type=int, default=61)
@@ -196,7 +195,10 @@ def main(argv=None):
         cfg.scope.start = a.start
     if a.end:
         cfg.scope.end = a.end
-    cfg.source.data_dir = a.data_dir
+    if a.data_dir is not None:
+        cfg.source.data_dir = a.data_dir
+    elif a.source == "agg":
+        cfg.source.data_dir = AGG_DATA_DIR
     if a.mcmc:
         c, ad, bi, kp = (int(v) for v in a.mcmc.split(","))
         cfg.model.n_chains, cfg.model.n_adapt, cfg.model.n_burnin, cfg.model.n_keep = c, ad, bi, kp

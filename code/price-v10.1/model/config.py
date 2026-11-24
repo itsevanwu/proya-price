@@ -4,11 +4,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+AGG_DATA_DIR = "./input/data_agg"
+RAW_DATA_DIR = "./input/data_raw"
+INPUT_CHECKS_DIR = "./input/out_checks"
+MODEL_RESULT_DIR = "./result/model"
+BACKTEST_RESULT_DIR = "./result/backtest"
+
 
 @dataclass
 class SourceConfig:
     kind: Literal["csv", "excel", "sql", "synth"] = "csv"
-    data_dir: str = "./data_raw"
+    data_dir: str = RAW_DATA_DIR
     # 文件名（csv/parquet/xlsx 均可，按扩展名读取）
     files: dict = field(default_factory=lambda: {
         "orders": "orders.csv",            # 订单表（order sheet）

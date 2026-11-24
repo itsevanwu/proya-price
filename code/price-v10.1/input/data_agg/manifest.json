@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "start": "2024-01-01",
-  "end": "2025-12-31",
+  "end": "2026-09-30",
   "chunk": "month",
   "tables": {
     "orders": "proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116",
@@ -17,7 +17,7 @@
   },
   "settings": {
     "start": "2024-01-01",
-    "end": "2025-12-31",
+    "end": "2026-09-30",
     "platforms": [
       "淘宝",
       "天猫"
@@ -100,23 +100,23 @@
   "live_source": "proya_a.ods_tmall_influencer_live_sales_2024",
   "live_date_basis": "transaction_dates",
   "rows": {
-    "sku_day": 29956,
-    "sku_attr": 1089,
-    "code_day": 44799,
-    "goods_map": 4761,
-    "channel_counts": 95,
-    "checks": 24,
-    "expense_day": 38475,
-    "platform_counts": 244,
-    "refund_status_counts": 75,
+    "sku_day": 49470,
+    "sku_attr": 1771,
+    "code_day": 74989,
+    "goods_map": 8081,
+    "channel_counts": 131,
+    "checks": 33,
+    "expense_day": 57579,
+    "platform_counts": 334,
+    "refund_status_counts": 104,
     "coupons": 0,
     "gift_mapping": 4007,
     "products": 2896,
     "promotions": 894,
-    "live": 11950,
+    "live": 21380,
     "live_window_issues": 1
   },
-  "fetched_at": "2026-11-24T03:14:41.705360+00:00",
+  "fetched_at": "2026-11-24T03:29:03.468896+00:00",
   "reused_results": {
     "coupons": {
       "source": "data_agg_2024_2025",
@@ -134,5 +134,25 @@
       "source": "data_agg_2024_2025",
       "fetched_at": "2026-11-24T01:55:19.697142+00:00"
     }
-  }
+  },
+  "historical_chunks": {
+    "start": "2024-01-01",
+    "end": "2025-12-31",
+    "source_git_commit": "b0720ecf7e38b1c673379d3556d2a3ae92de0fb1",
+    "fetched_at": "2026-11-24T03:14:41.705360+00:00",
+    "results": [
+      "sku_day",
+      "sku_attr",
+      "code_day",
+      "goods_map",
+      "channel_counts",
+      "checks",
+      "expense_day",
+      "platform_counts",
+      "refund_status_counts",
+      "coupons",
+      "live"
+    ]
+  },
+  "extension_fetched_at": "2026-11-24T03:28:51.684334+00:00"
 }

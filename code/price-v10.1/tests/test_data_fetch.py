@@ -5,6 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import pandas as pd
+
 from data_fetch import __main__ as cli
 from data_fetch.config import Config
 from model import agg
@@ -40,6 +42,27 @@ class FetchTests(unittest.TestCase):
             cfg.source.data_dir = tmp
             with self.assertRaisesRegex(ValueError, "主品计件口径不一致"):
                 agg.load_tables(cfg)
+
+    def test_default_export_includes_backtest_period(self):
+        cfg = Config.load(cli.DEFAULT_CONFIG, {})
+        self.assertEqual((cfg.start, cfg.end), ("2024-01-01", "2026-09-30"))
+        self.assertEqual(Path(cfg.out), Path(ModelConfig().source.data_dir).parent / "data_agg")
+
+    def test_scope_summaries_excludes_later_goods_mapping_and_checks(self):
+        cfg = ModelConfig()
+        cfg.scope.start, cfg.scope.end = "2025-12-01", "2025-12-31"
+        chunks = ["2025-12-01_2025-12-31", "2026-01-01_2026-01-31"]
+        data = {
+            "goods_map": pd.DataFrame({"goods_id": ["123", "123"], "sku": ["A", "B"], "n": [20, 30], "_chunk": chunks}),
+            "checks": pd.DataFrame({"orders_platform": [100, 200], "_chunk": chunks}),
+        }
+        scoped = agg._scope_summaries(data, cfg)
+        self.assertEqual(scoped["goods_map"]["sku"].tolist(), ["A"])
+        self.assertEqual(scoped["checks"]["orders_platform"].tolist(), [100])
+        cfg.scope.end = "2026-01-31"
+        scoped = agg._scope_summaries(data, cfg)
+        self.assertEqual(scoped["goods_map"]["sku"].tolist(), ["A", "B"])
+        self.assertEqual(scoped["checks"]["orders_platform"].tolist(), [300])
 
     def test_recursive_split(self):
         from types import SimpleNamespace

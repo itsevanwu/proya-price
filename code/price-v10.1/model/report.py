@@ -1,8 +1,8 @@
 """把一次运行的输出整理成一份可视化 HTML 报告（plotly，离线可打开）。
 
-python -m proya_mmm.report --out ./out                         # 读 out/ 下的结果，生成 out/report.html
-python -m proya_mmm.report --out ./out --backtest ./out_backtest
-python -m proya_mmm.report --out ./out --meridian-summary      # 另生成 Meridian 自带报告（广告视角）
+python -m model.report                                         # 读 result/model，生成 report.html
+python -m model.report --backtest ./result/backtest
+python -m model.report --meridian-summary                      # 另生成 Meridian 自带报告（广告视角）
 
 报告内容
   概览：合计增量、利润、拟合度、收敛状态
@@ -38,7 +38,7 @@ warnings.filterwarnings("ignore")
 import numpy as np
 import pandas as pd
 
-from .config import Config
+from .config import MODEL_RESULT_DIR, Config
 
 PROMO_VARS = ("x_price", "x_order", "x_gift", "pre", "post", "x_price_sq", "cross")
 BASE_PARTS = ["趋势水平", "季节", "星期", "大促变量", "爆发日"]
@@ -885,7 +885,7 @@ def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = Fals
         D.add("<div class='card'>" + _tbl_depth_response(dr).to_html(index=False, border=0, escape=True) + "</div>")
     else:
         D.add("<p class='note'>没有力度响应曲线（depth_response.csv）。重新运行 run_pipeline，或对旧结果目录运行一次 "
-              "python -m proya_mmm.scenario 即可补算。</p>")
+              "python -m model.scenario 即可补算。</p>")
     if ps is not None and len(ps) and "incr_profit_mean" in ps:
         ps = ps.dropna(subset=["incr_profit_mean"])
         D.add("<p class='note'>每个方案放到一个可比的历史窗口里：窗口内覆盖的单元按方案力度，与“保持常态日水平”比较。"
@@ -916,7 +916,7 @@ def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = Fals
             D.fig(f)
         D.add("</div>")
     if (ps is None or not len(ps)) and (ds is None or not len(ds)):
-        D.add("<p class='note'>这次运行没有待审批方案。用 python -m proya_mmm.scenario --out 结果目录 --plans 方案表.csv 补算。</p>")
+        D.add("<p class='note'>这次运行没有待审批方案。用 python -m model.scenario --out 结果目录 --plans 方案表.csv 补算。</p>")
 
     # 6 诊断
     D.add("<h2 id='diag'>6 诊断</h2>")
@@ -1013,7 +1013,7 @@ def meridian_summary(out: Path) -> Path | None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="./out", help="run_pipeline 的输出目录")
+    ap.add_argument("--out", default=MODEL_RESULT_DIR, help="run_pipeline 的输出目录")
     ap.add_argument("--backtest", help="backtest 的输出目录（可选）")
     ap.add_argument("--cdn", action="store_true", help="plotly 脚本从网上加载（文件更小，需要联网才能打开）")
     ap.add_argument("--meridian-summary", action="store_true", help="另生成 Meridian 自带的报告（广告视角）")

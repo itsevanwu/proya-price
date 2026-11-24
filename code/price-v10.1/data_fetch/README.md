@@ -4,26 +4,26 @@
 
 ```bash
 python -m pip install -r data_fetch/requirements.txt
-python -m data_fetch --start 2026-07-07 --end 2026-07-29 --out ./data_agg_live
-python -m model.run_pipeline --source agg --data-dir ./data_agg_live --checks-only --out ./out_checks
+python -m data_fetch --start 2026-07-07 --end 2026-07-29 --out ./input/data_agg_test
+python -m model.run_pipeline --source agg --data-dir ./input/data_agg_test --checks-only --out ./input/out_checks_test
 ```
 
 在环境中设置 `ODPS_ACCESS_ID`、`ODPS_ACCESS_KEY`、`ODPS_PROJECT` 和 `ODPS_ENDPOINT`。只生成 SQL 时可以离线运行，无需凭据或 PyODPS。
 
 **日常配置**在同目录的 `config.toml`。直接运行 `python -m data_fetch` 使用这份文件，也可通过 `--config 其他文件.toml` 指定自己的配置。命令行日期优先，含首尾两天。订单和 ERP 明细的支付月分区会跟随日期切换，投放表的快照日期单独设置。默认订单源是既有历史快照，拉取新日期前应确认源表覆盖范围。
 
-默认训练取数按支付日覆盖 2024-01-01 至 2025-12-31。订单和 ERP 使用 20261116 版快照，DBAS 使用 `ds='20261116'` 并按实际投放日期筛选。两年汇总及特征覆盖检查可以一起跑：
+默认按支付日提取 2024-01-01 至 2026-09-30 的数据，包含滚动回测的测试期。订单和 ERP 使用 20261116 版快照，DBAS 使用 `ds='20261116'` 并按实际投放日期筛选。
 
 ```bash
-python -m data_fetch --out ./data_agg_2024_2025_erp_qty
-python -m model.run_pipeline --source agg --data-dir ./data_agg_2024_2025_erp_qty --checks-only --out ./out_checks_2024_2025_erp_qty
+python -m data_fetch
+python -m model.run_pipeline --source agg --checks-only
 ```
 
-检查结果中的 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。检查全店订单断日见 `data_checks.csv`。
+取数结果写入 `input/data_agg/`。检查结果写入 `input/out_checks/`，其中 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。全店订单断日见 `data_checks.csv`。
 
 ```bash
-python -m data_fetch --only gift_mapping --out ./data_raw
-python -m data_fetch --only sku_day,checks --render-only --out ./sql_preview
+python -m data_fetch --only gift_mapping --out ./input/data_raw
+python -m data_fetch --only sku_day,checks --render-only
 ```
 
 CSV 保留列名、赠品口径版本和实际查询块 `_chunk`。同目录的 `manifest.json` 记录日期、筛选条件、源表、渠道列和导出结果。使用控制台手动执行 SQL 时，将结果按预览目录结构保存为 CSV，并复制该清单。建议每次预览使用独立目录。

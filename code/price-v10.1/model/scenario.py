@@ -1,7 +1,7 @@
 """待审批方案模拟与力度扫描。
 
 不用重新建模，直接用已有结果目录里的模型评估新方案（几分钟）：
-    python -m proya_mmm.scenario --out ./out_v9 --plans ./my_plans.csv --source agg --data-dir ./data_agg
+    python -m model.scenario --plans ./my_plans.csv
 结果写到 out 目录的 pending_plan_sim.csv、depth_scan.csv、pending_plan_extrapolation.csv，并重新生成 report.html。
 
 Meridian 不能直接预测未来日期，所以方案放到一个可比的历史窗口（同季节、同类节点）里模拟：
@@ -180,17 +180,18 @@ def main(argv=None):
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     warnings.filterwarnings("ignore")
     from . import features, io_loaders, preprocess
+    from .config import AGG_DATA_DIR, MODEL_RESULT_DIR, RAW_DATA_DIR
 
     ap = argparse.ArgumentParser(description="用已有模型评估待审批方案（不重新建模）")
-    ap.add_argument("--out", required=True, help="建模结果目录（含 mmm.pkl）")
+    ap.add_argument("--out", default=MODEL_RESULT_DIR, help="建模结果目录（含 mmm.pkl）")
     ap.add_argument("--plans", required=True, help="方案表 csv，字段见本文件开头")
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="agg")
-    ap.add_argument("--data-dir", default="./data_agg")
+    ap.add_argument("--data-dir", help="汇总默认 input/data_agg，明细默认 input/data_raw")
     a = ap.parse_args(argv)
     t0 = time.time()
     out = Path(a.out)
     cfg = _load_cfg(out)
-    cfg.source.data_dir = a.data_dir
+    cfg.source.data_dir = a.data_dir or (AGG_DATA_DIR if a.source == "agg" else RAW_DATA_DIR)
     if a.source == "synth":
         from . import synth
         tables = {k: (io_loaders.clean(k, v) if v is not None else None) for k, v in synth.generate(cfg)["tables"].items()}

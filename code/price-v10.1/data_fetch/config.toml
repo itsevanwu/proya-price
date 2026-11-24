@@ -1,10 +1,10 @@
 # 业务日期含首尾两天；命令行 --start、--end、--out 优先。路径相对当前工作目录。
 start = "2024-01-01"
-end = "2025-12-31"
+end = "2026-09-30"
 platforms = ["淘宝", "天猫"]
 model_channels = []  # 保留淘宝/天猫的货架、自播及达播销量
 live_date_basis = "transaction_dates"
-out = "./data_agg_live"
+out = "./input/data_agg"
 brand = "Proya"
 ad_channel_keywords = ["天猫", "淘宝"]
 chunk = "month"  # month、half、week
