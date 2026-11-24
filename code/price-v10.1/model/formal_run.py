@@ -19,7 +19,7 @@ from . import runtime
 
 BRANCH = "codex/formal-2024-2025-backtest-2026"
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_resumed"
+DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_gift_pool"
 FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
          ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
 
@@ -98,6 +98,7 @@ def worker(a):
         write_json(folder / "stage.json", {"cutoff": a.worker_cutoff, "stage": name, "updated_at": now()})
     stage("读取输入")
     cfg = apply_spec(Config(), "v10")
+    cfg.model.gift_geo_prior_sd = 0.05
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
     cfg.source.data_dir = str(a.data_dir)

@@ -214,6 +214,8 @@ class ModelConfig:
     treatment_prior_sd: float = 1.0
     # 个别变量单独设先验 sd（简化 6）：变化很小、数据几乎估不出来的变量收窄
     treatment_prior_sd_by_var: dict = field(default_factory=lambda: {"x_gift": 0.1, "cross": 0.3})
+    # 标准化尺度；None 沿用 Meridian 默认。仅正式回测显式设置赠品的单元间差异。
+    gift_geo_prior_sd: float | None = None
     # 季节项系数在各单元之间的差异先验 sd（简化 4）。v7 为 5（几乎不约束），v8 为 0.5（各单元季节形状相近）
     season_geo_sd: float = 0.5
     # 大促、爆发日系数在各单元之间的差异先验 sd（v9.1）。0.01 = 各单元相同；
@@ -294,6 +296,7 @@ def spec_summary(cfg: "Config") -> dict:
                 event_geo_sd=m.event_geo_sd,
                 model_channels=cfg.scope.model_channels, baseline=cfg.baseline.method,
                 top_price_quantile=cfg.baseline.top_price_quantile, use_gift=f.use_gift, treatment_prior_sd_by_var=m.treatment_prior_sd_by_var,
+                gift_geo_prior_sd=m.gift_geo_prior_sd,
                 media_unit_scale=m.media_unit_scale, unique_sigma=m.unique_sigma, baseline_geo=m.baseline_geo,
                 eta_m_sd=m.eta_m_sd, alpha_m_beta=m.alpha_m_beta, ec_m_loc=m.ec_m_loc, ec_m_sd=m.ec_m_sd,
                 mcmc=[m.n_chains, m.n_adapt, m.n_burnin, m.n_keep], seed=m.seed)

@@ -95,6 +95,12 @@ def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | N
                                       mc.event_geo_sd if (c == "event" or c.startswith(("ev_", "pk_"))) else mc.control_geo_sd
                                       for c in P.control_names], dtype=f64), name="xi_c"),
     )
+    if mc.gift_geo_prior_sd is not None and "x_gift" in treat_names:
+        # 其他优惠项保留当前 Meridian 先验尺度。无赠品变化的单元主要借用共同系数。
+        default_scale = float(prior_distribution.PriorDistribution().xi_n.scale)
+        geo_scales = np.full(len(treat_names), default_scale, dtype=f64)
+        geo_scales[treat_names.index("x_gift")] = mc.gift_geo_prior_sd
+        kw["xi_n"] = tfd.HalfNormal(geo_scales, name="xi_n")
     if len(P.media_names):
         kw["contribution_m"] = tfd.Beta(f64(mu * k), f64((1 - mu) * k), name="contribution_m")
         if mc.eta_m_sd is not None:
