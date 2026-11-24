@@ -1,0 +1,87 @@
+{
+  "rhat_max": 1.0340542925692484,
+  "divergences": 36,
+  "passed": false,
+  "parameters": [
+    {
+      "parameter": "alpha_m",
+      "rhat_max": 1.0015325944340383,
+      "ess_bulk_min": 2920.314024572968
+    },
+    {
+      "parameter": "beta_gm",
+      "rhat_max": 1.0261573311753729,
+      "ess_bulk_min": 241.24825185001654
+    },
+    {
+      "parameter": "beta_m",
+      "rhat_max": 1.0033124392284336,
+      "ess_bulk_min": 952.5681214423093
+    },
+    {
+      "parameter": "contribution_m",
+      "rhat_max": 1.0033918651935476,
+      "ess_bulk_min": 2042.3649726064
+    },
+    {
+      "parameter": "ec_m",
+      "rhat_max": 1.0001194378387432,
+      "ess_bulk_min": 2734.8471327569882
+    },
+    {
+      "parameter": "eta_m",
+      "rhat_max": 1.000058659974803,
+      "ess_bulk_min": 1966.1453789079337
+    },
+    {
+      "parameter": "gamma_c",
+      "rhat_max": 1.0190450160618372,
+      "ess_bulk_min": 257.24751737765564
+    },
+    {
+      "parameter": "gamma_gc",
+      "rhat_max": 1.0111298707643088,
+      "ess_bulk_min": 620.3185600359396
+    },
+    {
+      "parameter": "gamma_gn",
+      "rhat_max": 1.0041569903786018,
+      "ess_bulk_min": 724.0499258117694
+    },
+    {
+      "parameter": "gamma_n",
+      "rhat_max": 1.0191170121447908,
+      "ess_bulk_min": 267.6240871351714
+    },
+    {
+      "parameter": "knot_values",
+      "rhat_max": 1.0325334449399075,
+      "ess_bulk_min": 221.42897330799437
+    },
+    {
+      "parameter": "mu_t",
+      "rhat_max": 1.0340542925692484,
+      "ess_bulk_min": 216.86901655572927
+    },
+    {
+      "parameter": "sigma",
+      "rhat_max": 0.9997435053965011,
+      "ess_bulk_min": 4185.228495134549
+    },
+    {
+      "parameter": "tau_g",
+      "rhat_max": 1.0253911635467408,
+      "ess_bulk_min": 282.7783376055093
+    },
+    {
+      "parameter": "xi_c",
+      "rhat_max": 1.0113466775687114,
+      "ess_bulk_min": 550.8310402352995
+    },
+    {
+      "parameter": "xi_n",
+      "rhat_max": 1.0051643165559878,
+      "ess_bulk_min": 557.524779378688
+    }
+  ]
+}
