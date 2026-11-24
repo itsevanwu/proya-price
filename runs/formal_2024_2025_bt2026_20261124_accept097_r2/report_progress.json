@@ -1,0 +1,5 @@
+{
+  "state": "failed",
+  "error": "训练截止 2025-12-31 的任务退出 1；详见 /mnt/workspace/proya-price/runs/formal_2024_2025_bt2026_20261124_accept097_r2/models/2025-12-31/worker.log",
+  "updated_at": "2026-11-24T06:53:18.147025+00:00"
+}
