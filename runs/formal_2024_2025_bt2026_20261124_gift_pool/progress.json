@@ -1,0 +1,25 @@
+{
+  "state": "complete",
+  "pid": 394163,
+  "host": "dsw-2380797-659559cc59-kdhrt",
+  "branch": "codex/formal-2024-2025-backtest-2026",
+  "started_at": "2026-11-24T07:52:13.110415+00:00",
+  "total_fits": 4,
+  "completed_fits": 4,
+  "target_accept": 0.97,
+  "mcmc_steps": "见 Meridian 日志；不推算采样百分比",
+  "stage": "完成",
+  "cutoff": "2026-06-30",
+  "test_end": "2026-08-31",
+  "updated_at": "2026-11-24T08:33:19.269726+00:00",
+  "elapsed_seconds": 2466,
+  "gpu": "0, 0, 23028",
+  "worker_pid": 406611,
+  "recent_log": [
+    "预测样本 3896/4000",
+    "预测样本 4000/4000",
+    "[2026-11-24T08:33:02.198642+00:00] 2026-06-30 活动窗口评分",
+    "[2026-11-24T08:33:07.467229+00:00] 2026-06-30 本次拟合与预测完成"
+  ],
+  "report": "/mnt/workspace/proya-price/runs/formal_2024_2025_bt2026_20261124_gift_pool/report.html"
+}

@@ -1,0 +1,35 @@
+{
+  "fixed_jan_sep": {
+    "days": 273,
+    "mape_daily_total": 0.8480345118327578,
+    "wmape_unit_day": 0.951462286614721,
+    "bias_total": -0.8447401915349486,
+    "r2_daily_total": -0.07880357929614412,
+    "coverage80_daily_total": 0.11721611721611722,
+    "naive_mape_daily_total": 0.6335552118841009,
+    "act_window_mape": 0.7484952177765001,
+    "act_window_coverage80": 0.17488789237668162
+  },
+  "fixed_jan_aug": {
+    "days": 243,
+    "mape_daily_total": 0.846553982648342,
+    "wmape_unit_day": 0.9544198364745904,
+    "bias_total": -0.8438635178846463,
+    "r2_daily_total": -0.08475448333435409,
+    "coverage80_daily_total": 0.13168724279835392,
+    "naive_mape_daily_total": 0.6373595300190646,
+    "act_window_mape": 0.7529960115004579,
+    "act_window_coverage80": 0.1715686274509804
+  },
+  "rolling_jan_aug": {
+    "days": 243,
+    "mape_daily_total": 8.400516317971718,
+    "wmape_unit_day": 6.882303514543497,
+    "bias_total": 5.972048790537494,
+    "r2_daily_total": -150.10521828730737,
+    "coverage80_daily_total": 0.19753086419753085,
+    "naive_mape_daily_total": 1.6024622054589894,
+    "act_window_mape": 18.916701844957608,
+    "act_window_coverage80": 0.2107843137254902
+  }
+}
