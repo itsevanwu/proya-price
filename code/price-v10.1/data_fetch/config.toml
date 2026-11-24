@@ -2,8 +2,9 @@
 start = "2025-01-01"
 end = "2026-08-31"
 platforms = ["淘宝", "天猫"]
-model_channels = ["货架", "自播"]  # [] 表示所有成交渠道
-out = "./data_agg"
+model_channels = []  # 保留淘宝/天猫的货架、自播及达播销量
+live_date_basis = "transaction_dates"
+out = "./data_agg_live"
 brand = "Proya"
 ad_channel_keywords = ["天猫", "淘宝"]
 chunk = "month"  # month、half、week
@@ -18,6 +19,7 @@ products = "proya_dataworks_dev.tmp_standard_product_data"
 promotions = "proya_a.tmp_wxf_promo_activity_clean_2024_2026"
 expense = "proya_dataworks.ads_bly_multi_multi_promote_dbas_price_search_s_d"
 live = "proya_a.tmp_wxf_mmm_live"
+live_sales = "proya_a.ods_tmall_influencer_live_sales_2024"
 self_live = "proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d"
 gift_mapping = "proya_a.ods_feishu_mechanism_texture_gift"
 

@@ -110,10 +110,13 @@ def manifest_for(cfg, names):
     settings = asdict(cfg)
     for key in ("chunk", "max_rows", "out"):
         settings.pop(key)
+    if cfg.live_date_basis == "live_date":
+        settings.pop("live_date_basis")  # 兼容使用旧版逐日排期生成的取数清单。
     settings["project"] = os.environ.get("ODPS_PROJECT")
     settings["endpoint"] = os.environ.get("ODPS_ENDPOINT")
     return dict(schema_version=1, start=cfg.start, end=cfg.end, chunk=cfg.chunk,
-                tables=cfg.tables, settings=settings, results=list(names))
+                tables=cfg.tables, settings=settings, results=list(names),
+                live_source=cfg.tables.get(cfg.live_source_key), live_date_basis=cfg.live_date_basis)
 
 
 def fetch(cfg, out, names):

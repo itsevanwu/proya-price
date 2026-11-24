@@ -66,13 +66,13 @@ python -m proya_mmm.run_pipeline ... --plans pending_plans.csv
 pip install pyodps
 export ODPS_ACCESS_ID=... ODPS_ACCESS_KEY=... ODPS_PROJECT=... ODPS_ENDPOINT=...
 python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./data_agg_test   # 先拉一个月试
-python -m data_fetch --out ./data_agg
-# 2b. 只能在 DataWorks 控制台跑 SQL：先生成 SQL 文件，逐个执行，结果存成 data_agg/<名称>/<起始日>_<结束日>.csv
+python -m data_fetch --out ./data_agg_live
+# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 data_agg_live/<名称>/<起始日>_<结束日>.csv
 python -m data_fetch --render-only --out ./sql_rendered
-# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 data_agg/ 下）
-python -m model.run_pipeline --source agg --data-dir ./data_agg --checks-only --out ./out
-python -m model.run_pipeline --source agg --data-dir ./data_agg --out ./out
-python -m model.backtest --source agg --data-dir ./data_agg --out ./out_backtest
+# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 data_agg_live/ 下）
+python -m model.run_pipeline --source agg --data-dir ./data_agg_live --checks-only --out ./out
+python -m model.run_pipeline --source agg --data-dir ./data_agg_live --out ./out
+python -m model.backtest --source agg --data-dir ./data_agg_live --out ./out_backtest
 ```
 
 拉回本地的结果：`sku_day`（单品×日的件数、金额、成本、平台费、峰值分位数、分渠道件数）、`sku_attr`、`goods_map`、`expense_day`、`checks` 等计数表，以及产品主数据、活动排期、达播排期三张小表。没有订单级明细离开 MaxCompute。
@@ -113,7 +113,7 @@ python -m model.backtest --source agg --data-dir ./data_agg --out ./out_backtest
 | ERP Main | `pay_status` | 按 tid 取 max，判断尾款是否付清 |
 | | `platform_cost` | 按 tid 内子单应收占比分摊 → **实际平台费率** |
 | 自播订单 | `sub_order` | = 订单表 oid，标记自播订单 |
-| 达播排期 | `live_date`、`goods_id`、`expert_name` | 订单表 oid → ERP 明细 oid 取 goods_id，再用 goods_id + 支付日匹配 live_date；同一商品同一天取 max；生成达播变量和达播活动 |
+| 达播排期 | `live_date`、`goods_id`、`expert_name` | 默认用专场成交区间展开 `live_date`。订单 oid 关联 ERP 明细取 goods_id，再用商品链接和支付日匹配。同一商品日仅保留一条记录，生成达播变量和活动。 |
 | 坑位费（自建） | `live_date`、`expert_name`、`fee` | 汇总到达播活动的固定投入 |
 
 **没用到的**：`goods_name`（随活动改）、`spec_id`（链接规格不等于单品）、`sku_name`/`spu_name`（填充率低）、`daily_selling_price`（珀莱雅基本没值）、价格档/赠品档字母（实际力度从订单算，更准）。

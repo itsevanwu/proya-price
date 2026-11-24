@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -35,7 +36,8 @@ class FetchTests(unittest.TestCase):
 
             @contextmanager
             def open_reader(client, tunnel):
-                count = 2 if "BETWEEN '2026-05-31' AND '2026-06-01'" in client.sql else 1
+                full_range = ("BETWEEN '2026-05-31' AND '2026-06-01'", "'2026-05-31,2026-06-01'")
+                count = 2 if any(window in client.sql for window in full_range) else 1
 
                 class Reader(list):
                     raw = "col\n1\n"
@@ -43,8 +45,30 @@ class FetchTests(unittest.TestCase):
                 yield Reader([SimpleNamespace(values=[1])] * count)
 
         self.cfg.max_rows = 2
-        blocks = list(cli.read_blocks(Client(), self.cfg, "checks", self.cfg.start, self.cfg.end))
-        self.assertEqual([block[2] for block in blocks], ["2026-05-31_2026-05-31", "2026-06-01_2026-06-01"])
+        for name in ("checks", "live"):
+            with self.subTest(name=name):
+                blocks = list(cli.read_blocks(Client(), self.cfg, name, self.cfg.start, self.cfg.end))
+                self.assertEqual([block[2] for block in blocks], ["2026-05-31_2026-05-31", "2026-06-01_2026-06-01"])
+
+    def test_live_export_and_orders_share_the_same_transaction_days(self):
+        self.assertEqual(list(cli.ranges(self.cfg, "live")),
+                         [("2026-05-31", "2026-05-31"), ("2026-06-01", "2026-06-01")])
+        day = "2026-06-01"
+        live_sql = cli.sql_for(self.cfg, "live", day, day)
+        counts_sql = cli.sql_for(self.cfg, "channel_counts", day, day)
+        live_ctes, _ = live_sql.removeprefix("WITH ").rsplit("\nSELECT", 1)
+        self.assertIn(live_ctes, counts_sql)
+        manifest = cli.manifest_for(self.cfg, ["live"])
+        self.assertEqual(manifest["live_source"], self.cfg.tables["live_sales"])
+        self.assertEqual(manifest["live_date_basis"], "transaction_dates")
+        self.assertEqual(manifest["settings"]["model_channels"], [])
+
+    def test_legacy_schedule_remains_available(self):
+        cfg = replace(self.cfg, live_date_basis="live_date")
+        sql = cli.sql_for(cfg, "live", cfg.start, cfg.end)
+        self.assertIn(cfg.tables["live"], sql)
+        self.assertNotIn(cfg.tables["live_sales"], sql)
+        self.assertNotIn("live_window_issues", cli.mc_sql.available(cfg))
 
     @patch.object(cli, "connect")
     def test_partial_publication(self, connect):

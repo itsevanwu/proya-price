@@ -35,6 +35,11 @@ class Config:
     where: dict
     channel_cols: dict
     rules: Rules
+    live_date_basis: str = "live_date"
+
+    @property
+    def live_source_key(self) -> str:
+        return "live_sales" if self.live_date_basis == "transaction_dates" else "live"
 
     @classmethod
     def load(cls, path, overrides):
@@ -51,6 +56,12 @@ class Config:
             raise ValueError("chunk 或 max_rows 配置有误，max_rows 应在 1 到 10000 之间")
         if not cfg.platforms or not cfg.ad_channel_keywords:
             raise ValueError("platforms 和 ad_channel_keywords 不能为空")
+        if cfg.live_date_basis not in ("live_date", "transaction_dates"):
+            raise ValueError("live_date_basis 只支持 live_date 或 transaction_dates")
+        if cfg.live_date_basis == "transaction_dates" and not all(
+            cfg.tables.get(name) for name in ("live_sales", "erp_detail")
+        ):
+            raise ValueError("成交区间匹配需要配置 live_sales 和 erp_detail")
         suffixes = list(cfg.channel_cols.values())
         if (len(set(suffixes)) != len(suffixes) or "other" in suffixes
                 or not all(re.fullmatch("[a-z][a-z0-9_]*", s) for s in suffixes)):

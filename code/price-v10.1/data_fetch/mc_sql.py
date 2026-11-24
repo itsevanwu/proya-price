@@ -18,9 +18,12 @@ MaxCompute 上首次运行建议先跑一个月。
   checks         一行：数据检查用的各种计数
   channel_counts 渠道 × 订单数
   platform_counts / refund_status_counts / coupons：小表
-  products / promotions / live：原表直接取（行数少）
+  products / promotions：原表直接取（行数少）
+  live / live_window_issues：按日展开的达播排期 / 成交区间核对清单
 """
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 from .config import Config
 
@@ -50,6 +53,84 @@ def _where(cfg: Config, table: str, *conds: str) -> str:
 
 def _has(cfg: Config, name: str) -> bool:
     return bool(cfg.tables.get(name))
+
+
+_LIVE_TOKEN = r"(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})"
+_LIVE_DATE = f"^{_LIVE_TOKEN}$"
+
+
+def _live_date_iso(token: str, fallback_year: str) -> str:
+    year = f"COALESCE(NULLIF(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 2), ''), {fallback_year})"
+    month = f"LPAD(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 3), 2, '0')"
+    day = f"LPAD(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 4), 2, '0')"
+    return f"CONCAT({year}, '-', {month}, '-', {day})"
+
+
+def _live_window_ctes(cfg: Config) -> list[str]:
+    source = cfg.live_source_key
+    # 针对原表已知的一行年份笔误，保留原文及修正标记以便回查。
+    known_typo = ("TRIM(product_id) = '998270791065' AND TRIM(live_date) = '2026/1/7' "
+                  "AND TRIM(transaction_dates) = '2016.1.7-2026.2.11'")
+    first_explicit_year = r"([0-9]{4})[./][0-9]{1,2}[./][0-9]{1,2}"
+    first_year = f"COALESCE(NULLIF(REGEXP_EXTRACT(first_token, '{_LIVE_DATE}', 2), ''), reference_year)"
+    # 日期中的 M/D 保留，只把完整区间后、M.D 前的斜杠当作分隔。
+    slash_separator = r"/(?=[0-9]{1,2}[.][0-9]{1,2}(?:[-&]|$))"
+    # 末尾附一个标记再分段，把原文结尾的空段也留给核对清单。
+    return [f"""live_source_rows AS (
+  SELECT {S('product_id')} AS goods_id, {S('influencer')} AS influencer,
+         TRIM(live_date) AS broadcast_date, transaction_dates,
+         CASE WHEN {known_typo} THEN 1 ELSE 0 END AS corrected_year,
+         CASE WHEN {known_typo} THEN '2026.1.7-2026.2.11' ELSE TRIM(transaction_dates) END AS dates
+  FROM {cfg.tables[source]} {_where(cfg, source)}
+)""", f"""live_windows AS (
+  SELECT *, COALESCE(NULLIF(REGEXP_EXTRACT(dates, '{first_explicit_year}', 1), ''),
+                     NULLIF(REGEXP_EXTRACT(broadcast_date, '^([0-9]{{4}})[./-]', 1), '')) AS reference_year,
+         REGEXP_REPLACE(REPLACE(REGEXP_REPLACE(COALESCE(dates, ''), '[ 　]', ''), '＆', '&'),
+                        '{slash_separator}', '&') AS segments
+  FROM live_source_rows
+)""", """live_parts AS (
+  SELECT *, REGEXP_REPLACE(segment_with_end, '#$', '') AS segment
+  FROM live_windows LATERAL VIEW EXPLODE(SPLIT(CONCAT(segments, '#'), '&')) s AS segment_with_end
+)""", """live_segments AS (
+  SELECT *, SPLIT_PART(segment, '-', 1) AS first_token,
+         COALESCE(NULLIF(SPLIT_PART(segment, '-', 2), ''), segment) AS last_token
+  FROM live_parts
+)""", f"""live_intervals AS (
+  SELECT *, {_live_date_iso('first_token', 'reference_year')} AS first_date,
+         {_live_date_iso('last_token', first_year)} AS last_date
+  FROM live_segments
+)""", f"""live_checked AS (
+  SELECT *, CASE
+    WHEN goods_id IS NULL OR goods_id NOT RLIKE '^[0-9]+$' THEN '商品ID无效'
+    WHEN influencer IS NULL THEN '达人缺失'
+    WHEN segment NOT RLIKE '^{_LIVE_TOKEN}(-{_LIVE_TOKEN})?$' THEN '成交区间格式无效'
+    WHEN first_date IS NULL OR last_date IS NULL
+      OR NOT ISDATE(first_date, 'yyyy-mm-dd') OR NOT ISDATE(last_date, 'yyyy-mm-dd') THEN '成交日期无效'
+    WHEN first_date > last_date THEN '结束日早于开始日'
+  END AS issue
+  FROM live_intervals
+)"""]
+
+
+def _live_ctes(cfg: Config, start: str, end: str) -> list[str]:
+    source = cfg.live_source_key
+    if cfg.live_date_basis == "transaction_dates":
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        days = ",".join(str(first + timedelta(days=i)) for i in range((last - first).days + 1))
+        return _live_window_ctes(cfg) + [f"""lv AS (
+  SELECT goods_id, live_date,
+         CASE WHEN MAX(CASE WHEN influencer = '李佳琦' THEN 1 ELSE 0 END) = 1
+              THEN '李佳琦' ELSE '二梯队达播' END AS expert_name
+  FROM live_checked LATERAL VIEW EXPLODE(SPLIT('{days}', ',')) d AS live_date
+  WHERE issue IS NULL AND live_date BETWEEN first_date AND last_date
+  GROUP BY goods_id, live_date
+)"""]
+    day = "SUBSTR(CAST(live_date AS STRING), 1, 10)"
+    return [f"""lv AS (
+  SELECT {S('goods_id')} AS goods_id, {day} AS live_date, MAX({S('expert_name')}) AS expert_name
+  FROM {cfg.tables[source]} {_where(cfg, source, f"{day} BETWEEN '{start}' AND '{end}'")}
+  GROUP BY {S('goods_id')}, {day}
+)"""]
 
 
 def base_ctes(cfg: Config, start: str, end: str) -> str:
@@ -132,14 +213,10 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
 )""")
     # 渠道标签：自播 > 达播 > 货架
     joins, chan = [], "'货架'"
-    if _has(cfg, "live") and _has(cfg, "erp_detail"):
-        ctes.append(f"""lv AS (
-  SELECT {S('goods_id')} AS goods_id, SUBSTR(CAST(live_date AS STRING), 1, 10) AS live_date, MAX({S('expert_name')}) AS expert
-  FROM {t['live']} {_where(cfg, 'live')}
-  GROUP BY {S('goods_id')}, SUBSTR(CAST(live_date AS STRING), 1, 10)
-)""")
+    if _has(cfg, cfg.live_source_key) and _has(cfg, "erp_detail"):
+        ctes.extend(_live_ctes(cfg, start, end))
         joins.append("LEFT JOIN lv ON o.goods_id = lv.goods_id AND o.pay_date = lv.live_date")
-        chan = "COALESCE(lv.expert, '货架')"
+        chan = "COALESCE(lv.expert_name, '货架')"
     if _has(cfg, "self_live"):
         ctes.append(f"""sl AS (SELECT DISTINCT CAST(sub_order AS STRING) AS sub_order FROM {t['self_live']} {_where(cfg, 'self_live')})""")
         joins.append("LEFT JOIN sl ON o.oid = sl.sub_order")
@@ -394,8 +471,17 @@ def q_promotions(cfg: Config, start: str, end: str) -> str:
 
 
 def q_live(cfg: Config, start: str, end: str) -> str:
-    return (f"SELECT live_date, goods_id, expert_name FROM {cfg.tables['live']} "
-            f"{_where(cfg, 'live', f'SUBSTR(CAST(live_date AS STRING), 1, 10) BETWEEN ' + chr(39) + start + chr(39) + ' AND ' + chr(39) + end + chr(39))}")
+    if cfg.live_date_basis == "transaction_dates":
+        return "WITH " + ",\n".join(_live_ctes(cfg, start, end)) + "\nSELECT live_date, goods_id, expert_name FROM lv"
+    dates = f"SUBSTR(CAST(live_date AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
+    return f"SELECT live_date, goods_id, expert_name FROM {cfg.tables['live']} {_where(cfg, 'live', dates)}"
+
+
+def q_live_window_issues(cfg: Config, start: str, end: str) -> str:
+    return "WITH " + ",\n".join(_live_window_ctes(cfg)) + """
+SELECT DISTINCT goods_id, influencer, broadcast_date, transaction_dates, segment,
+       first_date, last_date, COALESCE(issue, '已修正已知年份笔误') AS issue
+FROM live_checked WHERE issue IS NOT NULL OR corrected_year = 1"""
 
 
 # name → (查询函数, 是否按日期切块, 是否必需)
@@ -413,7 +499,8 @@ QUERIES = {
     "gift_mapping": (q_gift_mapping, False, True),
     "products": (q_products, False, True),
     "promotions": (q_promotions, False, True),
-    "live": (q_live, False, False),
+    "live": (q_live, True, False),
+    "live_window_issues": (q_live_window_issues, False, False),
 }
 
 
@@ -422,7 +509,9 @@ def available(cfg: Config) -> list[str]:
     for name in QUERIES:
         if name == "goods_map" and not _has(cfg, "erp_detail"):
             continue
-        if name == "live" and not _has(cfg, "live"):
+        if name == "live" and not _has(cfg, cfg.live_source_key):
+            continue
+        if name == "live_window_issues" and cfg.live_date_basis != "transaction_dates":
             continue
         out.append(name)
     return out
