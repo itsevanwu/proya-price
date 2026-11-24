@@ -137,7 +137,10 @@ def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None =
     rt = get_runtime(cfg)
     kw["n_chains"] = chain_batches(kw["n_chains"], rt.chain_batch)
     if target_accept is not None:
-        kw["dual_averaging_kwargs"] = {"target_accept_prob": target_accept}
+        from immutabledict import immutabledict
+
+        # Meridian passes this mapping as a JAX static argument. TFP copies it before adapting.
+        kw["dual_averaging_kwargs"] = immutabledict(target_accept_prob=target_accept)
     mmm.sample_posterior(**kw, seed=mc.seed, reconstruction_batch_size=rt.reconstruction_batch)
     return mmm, names
 

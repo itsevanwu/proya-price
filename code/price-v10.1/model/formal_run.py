@@ -19,7 +19,7 @@ from . import runtime
 
 BRANCH = "codex/formal-2024-2025-backtest-2026"
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_accept097"
+DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_accept097_r2"
 FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
          ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
 
