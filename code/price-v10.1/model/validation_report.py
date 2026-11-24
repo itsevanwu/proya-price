@@ -100,8 +100,8 @@ def _model_index(doc, root):
     rows = []
     for version, cutoff, start, end in MODEL_WINDOWS:
         folder = root / "models" / cutoff
-        diagnostics = folder / "diagnostics.json"
-        stats = json.loads(diagnostics.read_text()) if diagnostics.exists() else {}
+        summary = folder / "complete.json"
+        stats = json.loads(summary.read_text()) if summary.exists() else {}
         rhat = stats.get("rhat_max")
         metrics = f"{rhat:.3f}" if rhat is not None else "—"
         name = f"models/{cutoff}/checkpoint.json"

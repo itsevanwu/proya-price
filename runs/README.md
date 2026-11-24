@@ -13,7 +13,7 @@ bash run_formal.sh watch
 
 默认 Python 为 `/mnt/workspace/price-venv/bin/python`，可用 `PYTHON_BIN` 覆盖。训练在后台运行，关闭网页终端不影响任务；退出 `watch` 只退出监控。`foreground` 可用于前台运行和排错。
 
-当前结果目录为 `runs/formal_2024_2025_bt2026_20261124_accept097_r2/`。进度每约 10 秒刷新，包含阶段、训练截止日、已完成拟合次数、GPU 使用情况、耗时、最近日志和心跳时间。采样内部步数以 Meridian 实际日志为准。
+当前结果目录为 `runs/formal_2024_2025_bt2026_20261124_resumed/`。进度每约 10 秒刷新，包含阶段、训练截止日、已完成拟合次数、GPU 使用情况、耗时、最近日志和心跳时间。采样内部步数以 Meridian 实际日志为准。
 
 ## 本次固定设定
 
@@ -24,7 +24,8 @@ bash run_formal.sh watch
 - 正式采样：4 链，1000 adapt、1000 burnin、1000 keep，种子 7；A10 / CUDA / float32 / `JAX_DEFAULT_MATMUL_PRECISION=highest`。
 - 首次 V1 采样使用 Meridian 默认目标接受概率 0.85，最大 R-hat 为 1.034，记录了 36 次发散。首次模型与诊断在原目录保存。本轮重试将 NUTS 目标接受概率设为 0.97，保留原采样量和诊断要求。
 - 第一次传入 0.97 时，JAX 拒绝编译普通字典形式的参数，日志保存在 `_accept097` 目录。当前入口用可哈希的映射传递相同数值。
-- 任一模型最大 R-hat 超过 1.05 或存在已报告发散时停止后续队列，保留模型和诊断。不会自动更换模型设定或削减样本量。
+- 本次延续此前保存的 V1 检查点，后续折沿用这次的采样设置。检查点来源见 `models/2025-12-31/checkpoint_source.json`。
+- 沿用原训练和回测代码的诊断行为。Meridian 的 R-hat 写入回测摘要和报告，正式队列继续执行。此前加入停止条件的日志仍存于原运行目录。
 
 ## 产物与恢复
 

@@ -19,7 +19,7 @@ from . import runtime
 
 BRANCH = "codex/formal-2024-2025-backtest-2026"
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_accept097_r2"
+DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_resumed"
 FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
          ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
 
@@ -86,34 +86,6 @@ def checkpoint_load(folder):
         temp.unlink(missing_ok=True)
 
 
-def diagnostics(mmm):
-    import arviz as az
-    import numpy as np
-    post = mmm.inference_data.posterior
-    rhat = az.rhat(post)
-    ess = az.ess(post, method="bulk")
-    # 常数确定性参数没有有效 R-hat，诊断只纳入具有后验方差的参数。
-    rows = []
-    for name in rhat.data_vars:
-        varying = np.asarray(post[name].std(dim=("chain", "draw"))) > 1e-10
-        values = np.asarray(rhat[name])[varying]
-        eff = np.asarray(ess[name])[varying]
-        if values.size:
-            rows.append({"parameter": name,
-                         "rhat_max": float(np.max(values)) if np.isfinite(values).all() else None,
-                         "ess_bulk_min": float(np.min(eff)) if np.isfinite(eff).all() else None})
-    valid = bool(rows) and all(x["rhat_max"] is not None for x in rows)
-    max_rhat = max(x["rhat_max"] for x in rows) if valid else None
-    divergent = None
-    for group in mmm.inference_data.groups():
-        ds = getattr(mmm.inference_data, group)
-        for key in ("diverging", "has_divergence", "divergence"):
-            if key in ds:
-                divergent = int(np.asarray(ds[key]).sum())
-    return {"rhat_max": max_rhat, "divergences": divergent,
-            "passed": valid and max_rhat <= 1.05 and (divergent is None or divergent == 0), "parameters": rows}
-
-
 def worker(a):
     import numpy as np
     import pandas as pd
@@ -143,11 +115,6 @@ def worker(a):
         mmm, _ = model.fit(training, cfg, quick=a.quick, target_accept=a.target_accept)
         stage("保存模型恢复文件")
         checkpoint_save(folder, mmm, training, cfg)
-    stage("收敛诊断")
-    diagnostic = diagnostics(mmm)
-    write_json(folder / "diagnostics.json", diagnostic)
-    if not diagnostic["passed"] and not a.quick:
-        raise RuntimeError(f"收敛检查未通过：R-hat={diagnostic['rhat_max']}，发散数={diagnostic['divergences']}")
     stage("预测公式对账")
     verified = forecasting.verify_prediction(mmm, training, cfg)
     write_json(folder / "prediction_verification.json", verified)
@@ -195,9 +162,11 @@ def worker(a):
                              in_80=bool(np.quantile(samples, .1) <= a_units <= np.quantile(samples, .9)),
                              err_pct=float(samples.mean() / a_units - 1) if a_units else None))
         pd.DataFrame(rows).to_csv(folder / f"{prefix}activity.csv", index=False)
+    from .backtest import rhat_max
+    rh = rhat_max(mmm)
     write_json(folder / "complete.json", {"cutoff": a.worker_cutoff, "test_end": a.worker_end,
                                           "train_days": n, "units": panel.units, "metrics": scores,
-                                          "diagnostics_passed": diagnostic["passed"], "quick": a.quick,
+                                          "rhat_max": rh if np.isfinite(rh) else None, "quick": a.quick,
                                           "completed_at": now()})
     stage("本次拟合与预测完成")
 

@@ -13,7 +13,7 @@ import tempfile
 import time
 
 BRANCH = "codex/formal-2024-2025-backtest-2026"
-RUN = "runs/formal_2024_2025_bt2026_20261124_accept097_r2"
+RUN = "runs/formal_2024_2025_bt2026_20261124_resumed"
 CUTOFFS = ("2025-12-31", "2026-02-28", "2026-04-30", "2026-06-30")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "proya-dsw"]
 

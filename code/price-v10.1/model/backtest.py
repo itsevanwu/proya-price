@@ -123,6 +123,16 @@ def window_end(cutoff, horizon_days=61, horizon_months=None):
     return cut + pd.Timedelta(days=horizon_days)
 
 
+def rhat_max(mmm):
+    """Meridian 的 R-hat 作为回测摘要，计算失败时留空。"""
+    try:
+        from meridian.analysis import analyzer
+        rh = analyzer.Analyzer(mmm).get_rhat()
+        return float(max(np.nanmax(np.asarray(v)) for v in rh.values()))
+    except Exception:  # noqa: BLE001
+        return np.nan
+
+
 def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: bool,
              horizon_months=None) -> dict:
     from . import model
@@ -140,12 +150,7 @@ def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: 
     tr_idx = np.nonzero(~test)[0][-28:]
     naive = np.tile(P.money["units"][:, tr_idx].mean(axis=1, keepdims=True), (1, len(P.dates)))
     ev = evaluate(draws, P, test, naive)
-    try:
-        from meridian.analysis import analyzer
-        rh = analyzer.Analyzer(mmm).get_rhat()
-        ev["summary"]["rhat_max"] = float(max(np.nanmax(np.asarray(v)) for v in rh.values()))
-    except Exception:  # noqa: BLE001
-        ev["summary"]["rhat_max"] = np.nan
+    ev["summary"]["rhat_max"] = rhat_max(mmm)
     ev["summary"]["spec"] = str(spec_summary(cfg))
     ev["summary"].update(cutoff=cutoff, test_start=(cut + pd.Timedelta(days=1)).date(), test_end=end.date(),
                          n_units=len(P.units))
