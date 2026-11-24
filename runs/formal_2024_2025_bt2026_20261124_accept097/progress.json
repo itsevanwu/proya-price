@@ -1,0 +1,25 @@
+{
+  "state": "failed",
+  "pid": 192318,
+  "host": "dsw-2380797-659559cc59-kdhrt",
+  "branch": "codex/formal-2024-2025-backtest-2026",
+  "started_at": "2026-11-24T06:37:08.155152+00:00",
+  "total_fits": 4,
+  "completed_fits": 0,
+  "target_accept": 0.97,
+  "mcmc_steps": "见 Meridian 日志；不推算采样百分比",
+  "stage": "停止并保留诊断",
+  "cutoff": "2025-12-31",
+  "test_end": "2026-09-30",
+  "updated_at": "2026-11-24T06:37:38.227830+00:00",
+  "elapsed_seconds": 30,
+  "gpu": "0, 0, 23028",
+  "worker_pid": 192323,
+  "recent_log": [
+    "/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/model/spec.py:623: UserWarning: Using `paid_media_prior_type` parameter will set prior types for media and RF at the same time. This is deprecated and will be removed in a future version of Meridian. Use `media_prior_type` and `rf_prior_type` instead.",
+    "  warnings.warn(",
+    "/mnt/workspace/price-venv/lib/python3.12/site-packages/meridian/model/spec.py:677: UserWarning: Using coefficient priors (`coefficient`) is not recommended. Coefficient priors can lead to noisy estimates, lack of channel parity, and are harder to interpret than ROI or contribution priors. Consider using ROI priors (`roi`), mROI priors (`mroi`), or contribution priors (`contribution`) instead.",
+    "  warnings.warn("
+  ],
+  "error": "训练截止 2025-12-31 的任务退出 1；详见 /mnt/workspace/proya-price/runs/formal_2024_2025_bt2026_20261124_accept097/models/2025-12-31/worker.log"
+}
