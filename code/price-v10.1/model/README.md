@@ -6,6 +6,81 @@
 
 ## 安装与运行
 
+### A10 服务器（8 vCPU / 30 GiB RAM / 22.5 GiB VRAM）
+
+已提供专用入口 [run_a10.sh](../run_a10.sh) 和 [requirements-cuda.txt](../requirements-cuda.txt)。依赖由你在服务器安装；脚本本身不安装、不下载。建议把仓库和虚拟环境都放在 `/mnt/workspace`。
+
+```bash
+cd /mnt/workspace/price/code/price-v10.1   # 按实际仓库位置调整
+/usr/local/bin/python -m venv /mnt/workspace/price-venv
+source /mnt/workspace/price-venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-cuda.txt
+python -m pip check
+
+# 先验证 CUDA、float32、反事实利润与官方 Analyzer 的一致性。
+# 自检使用合成输入和先验样本，输出的 speedup 只代表这个微基准。
+bash run_a10.sh check
+
+# 实际汇总数据先跑检查，再试跑，最后正式训练。
+bash run_a10.sh train --source agg --checks-only
+bash run_a10.sh train --source agg --quick --out ./result/a10_quick
+bash run_a10.sh train --source agg --out ./result/a10_model
+
+# 滚动回测，以及使用已训练模型模拟方案。
+bash run_a10.sh backtest --source agg --out ./result/a10_backtest
+bash run_a10.sh scenario --out ./result/a10_model --plans ./pending_plans.csv
+bash run_a10.sh report --out ./result/a10_model --backtest ./result/a10_backtest
+```
+
+`run_a10.sh` 默认使用当前环境中的 `python3`，也可用 `PYTHON_BIN=/mnt/workspace/price-venv/bin/python bash run_a10.sh ...` 指定解释器。入口强制要求 JAX 检测到 CUDA 设备，缺少 GPU 支持时会退出，避免无意中在 CPU 上跑完整训练。纯 CPU 或保持双精度时，可直接运行原来的 Python 入口，并加 `--device cpu --precision float64`。
+
+选用 CUDA 12 的 JAX wheel，适配 570 系列驱动。`nvidia-smi` 的 CUDA 12.8 表示驱动支持能力，不能据此认定实例已经安装了开发工具包；所需 CUDA 用户态库由服务器上的 pip 依赖提供。使用 CUDA 13 需要更高版本驱动。本配置依据 [JAX 安装文档](https://docs.jax.dev/en/latest/installation.html) 与 [Meridian 2.2.0 依赖声明](https://github.com/google/meridian/blob/v2.2.0/pyproject.toml)。如果服务器原先设置了指向另一套 CUDA 的 `LD_LIBRARY_PATH`，需检查它是否遮蔽 pip 提供的库。
+
+加速覆盖以下部分：
+
+| 环节 | 实现 |
+|---|---|
+| Meridian MCMC | JAX/XLA 在 A10 上采样；链可并行或分批，后验重建单独分批。默认正式采样为 4 链、1000 adapt、1000 burnin、1000 keep |
+| 活动、方案、力度响应曲线 | 使用 Meridian 的 treatment 线性增量公式，省去重复的广告 Adstock/Hill、控制项和趋势计算；指数、利润分项和时间求和由 JIT CUDA 核融合执行 |
+| 局部活动 | 只计算受影响的日期，同时保留前置、后置和同品类溢出；日期长度分桶，减少重新编译 |
+| 报告分解 | 分批计算 Shapley 与基础销量、广告曲线；相同的广告路径复用计算，只保留均值或样本×单元汇总 |
+| 后验预测和回测 | 分批生成期望及观测噪声；大矩阵使用匿名临时 mmap，减少 RAM 峰值；逐折训练并在折间释放旧图 |
+| 预处理和读入 | 滚动基准和品类交叉项向量化；汇总 CSV 读取后建立 Parquet 缓存，源文件路径、大小或修改时间变化时自动失效 |
+| CPU 与内存 | CPU 数值库配置 8 线程；TensorFlow 不占 GPU；JAX 默认预分配 80% 显存；编译缓存设 2 GiB 上限 |
+
+字符串清洗、表关联、滚动分位、统计检查与 HTML 生成继续使用 CPU。MaxCompute 上的明细汇总仍由原有 SQL 完成。当前快速反事实适用于默认 `log` KPI；`level` KPI 自动保留原版 Analyzer 路径。
+
+常用资源参数如下，放在 `run_a10.sh` 后面即可覆盖默认值：
+
+| 参数 | A10 默认 | 用途 |
+|---|---:|---|
+| `--precision` | `float32` | A10 速度配置；`float64` 用于精度复核。原 Python 入口默认仍为 `float64` |
+| `--chain-batch` | `4` | 同时采样的链数上限；设为 2 时，4 条链分两批，总样本量保持不变 |
+| `--draw-batch` | `128` | 反事实、预测和报告一次处理的后验样本数 |
+| `--analysis-batch` | `128` | 官方 Analyzer 每链一次处理的 draw 数上限 |
+| `--reconstruction-batch` | `64` | 采样后重建确定性参数的批量 |
+| `--gpu-memory-fraction` | `0.80` | JAX 显存预分配比例；并非整个进程的硬内存限制 |
+| `--host-array-mib` | `256` | 单个预测矩阵超过该 MiB 阈值时改用临时 mmap |
+| `--work-dir` | `/mnt/workspace/price-runtime` | Parquet、JAX 编译缓存及匿名临时预测文件位置 |
+| `--no-fast-cf` | 关闭 | 用原版 Analyzer 反事实和报告分解公式做对照 |
+
+每次初始化快速反事实时，程序都会用少量真实后验样本与官方 Analyzer 对账，失败即停止。float32 与 float64 的 MCMC 轨迹和结果可能不同；没有减少采样数来换速度。可用下面的双精度命令另存一份结果，比较 R-hat、预测误差及增量利润：
+
+```bash
+bash run_a10.sh train --source agg --precision float64 --out ./result/a10_float64
+
+# 如果采样阶段显存不足，降低每批链数与重建批量；如果分析阶段不足，降低 draw/analysis 批量。
+bash run_a10.sh train --source agg --chain-batch 2 --reconstruction-batch 32 \
+  --draw-batch 64 --analysis-batch 64 --out ./result/a10_small_batch
+```
+
+`performance.json` 记录运行设备、精度、批量、各阶段耗时和主机内存 RSS 峰值。首次运行包含 JAX 编译；后续运行可复用缓存，但更换数据形状或精度可能触发重编译。可删除 `work-dir` 中的缓存重建，或用 `PRICE_DISABLE_TABLE_CACHE=1` 禁用表缓存。
+
+本地验证复用了已有环境，没有下载依赖。覆盖 CPU 上的 Meridian 真实 API 对账、JIT 数学核、分批样本顺序、利润分项、报表分解、缓存失效与原有业务测试。A10 的端到端耗时、显存峰值和服务器锁定的 JAX 0.7.2 环境需要在目标服务器运行 `check` 和实际训练后确认；这里不承诺尚未实测的 GPU 倍数。
+
+### 通用运行方式
+
 从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg/`、`input/out_checks/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
 
 ```bash
@@ -475,4 +550,4 @@ python -m model.report --out ./result/model --meridian-summary   # 另生成 Mer
 - **product_cost、retail_price 是当前快照**，不是历史值；历史期间若有调价或成本变化，利润会有偏差。
 - **长尾单品的增量**由单元增量按件数占比分摊，是近似值。
 - **待审批方案**只能放到历史窗口模拟，不能直接预测未来日期。
-- 正式规模（约 50 个单元 × 600+ 天、4 链 × 500 样本）CPU 上需要较长时间，先用 `--quick`。
+- 正式规模（约 50 个单元 × 600+ 天、4 链 × 1000 样本）CPU 上需要较长时间，先用 `--quick`。

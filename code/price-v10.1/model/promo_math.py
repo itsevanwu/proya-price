@@ -32,14 +32,12 @@ def lag(x: np.ndarray, k: int, decay: float) -> np.ndarray:
 def cross(x: np.ndarray, groups: np.ndarray, weights: np.ndarray) -> np.ndarray:
     """同品类其他单元的加权平均力度（不含自己）。系数预期为负：蚕食。
     groups: (G,) 品类标签；weights: (G,) 单元规模。品类内只有自己时为 0。"""
-    G, T = x.shape
-    out = np.zeros_like(x, dtype=float)
-    for g in range(G):
-        mask = (groups == groups[g]) & (np.arange(G) != g)
-        if mask.any():
-            w = weights[mask] / weights[mask].sum()
-            out[g] = w @ x[mask]
-    return out
+    G = len(groups)
+    peers = (groups[:, None] == groups[None, :]) & ~np.eye(G, dtype=bool)
+    w = np.where(peers, weights[None, :], 0.0)
+    den = w.sum(axis=1, keepdims=True)
+    np.divide(w, den, out=w, where=den != 0)
+    return w @ x
 
 
 def derived(x_price: np.ndarray, x_order: np.ndarray, x_gift: np.ndarray, *,

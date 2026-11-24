@@ -26,6 +26,7 @@ import pandas as pd
 
 from .config import Config
 from .features import Panel
+from .runtime import chain_batches, get_runtime
 
 
 def kpi_array(P: Panel, cfg: Config) -> np.ndarray:
@@ -84,7 +85,8 @@ def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | N
     mu, sd = share / M, share_sd / np.sqrt(M)
     k = mu * (1 - mu) / sd ** 2 - 1
     tfd = backend.tfd
-    f64 = np.float64
+    # A10 可选 float32；所有自定义先验必须跟随 Meridian 的实际精度。
+    f64 = backend.np_float_dtype
     sds = np.array([mc.treatment_prior_sd_by_var.get(n, mc.treatment_prior_sd) for n in treat_names], dtype=f64)
     kw = dict(
         gamma_n=tfd.Normal(np.zeros(len(treat_names), dtype=f64), sds, name="gamma_n"),
@@ -131,7 +133,9 @@ def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None =
     kw = dict(n_chains=mc.n_chains, n_adapt=mc.n_adapt, n_burnin=mc.n_burnin, n_keep=mc.n_keep)
     if quick:
         kw.update(mc.quick)
-    mmm.sample_posterior(**kw, seed=mc.seed)
+    rt = get_runtime(cfg)
+    kw["n_chains"] = chain_batches(kw["n_chains"], rt.chain_batch)
+    mmm.sample_posterior(**kw, seed=mc.seed, reconstruction_batch_size=rt.reconstruction_batch)
     return mmm, names
 
 
@@ -147,7 +151,7 @@ def diagnostics(mmm, treat_names: list, P: Panel) -> dict[str, pd.DataFrame]:
     except Exception as e:  # noqa: BLE001
         out["rhat_summary"] = pd.DataFrame({"error": [repr(e)]})
     try:
-        out["predictive_accuracy"] = an.predictive_accuracy().to_dataframe().reset_index()
+        out["predictive_accuracy"] = an.predictive_accuracy(batch_size=get_runtime(P.cfg).analysis_batch).to_dataframe().reset_index()
     except Exception as e:  # noqa: BLE001
         out["predictive_accuracy"] = pd.DataFrame({"error": [repr(e)]})
     # 优惠类变量系数（Meridian 内部标准化尺度）与"每单位力度对应的件数效应"

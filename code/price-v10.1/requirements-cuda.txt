@@ -1,0 +1,9 @@
+# Ubuntu 22.04 x86_64 / Python 3.12 / A10 / NVIDIA 570.x.
+# 固定 CUDA 12，避免默认安装 CUDA 13（要求更高版本驱动）。
+# 不装 google-meridian[and-cuda]：数值计算走 JAX，TF 仅作为 Meridian 自身依赖。
+google-meridian[jax]==2.2.0
+jax[cuda12]==0.7.2
+pyarrow>=18
+openpyxl>=3.1,<4
+sqlalchemy>=2,<3
+plotly>=5,<7

@@ -22,6 +22,7 @@ import pandas as pd
 
 from .config import Config
 from .features import PROMO_KEYS, Panel, _roll
+from .runtime import get_runtime
 
 
 def _per_unit(num: np.ndarray, units: np.ndarray) -> np.ndarray:
@@ -86,44 +87,65 @@ class CF:
         self.an = analyzer.Analyzer(mmm)
         self.M = Margins(P, cfg)
         self.log = cfg.model.kpi_transform == "log"
+        self.fast = None
+        self._mask_cache = None
+        if self.log and get_runtime(cfg).fast_cf:
+            from .accelerator import FastCF
+            self.fast = FastCF(mmm, P, cfg)
+            return
         self._raw_act = self._raw(None)
         # 对数设定：实际件数取观测值，反事实 = 观测值 × exp(log 期望之差)；加法设定：直接用期望件数
-        self.Q_act = (np.broadcast_to(P.money["units"], self._raw_act.shape).copy() if self.log else self._raw_act)
+        self.Q_act = (np.broadcast_to(P.money["units"], self._raw_act.shape) if self.log else self._raw_act)
 
     def _raw(self, treat):
         from meridian.analysis.tensors import DataTensors
         nd = None if treat is None else DataTensors(non_media_treatments=treat)
         q = np.asarray(self.an.expected_outcome(use_kpi=True, aggregate_geos=False,
-                                                aggregate_times=False, new_data=nd))
+                                                aggregate_times=False, new_data=nd,
+                                                batch_size=get_runtime(self.cfg).analysis_batch))
         return q.reshape(-1, q.shape[-2], q.shape[-1])  # (S,G,T)
 
     def _eo(self, treat):
         """给定优惠变量下的期望件数 (S,G,T)。"""
+        if self.fast is not None:
+            from .posterior import allocate_draws
+            f = self.fast
+            out = allocate_draws((len(f.gamma), *f.units.shape), f.dtype, self.cfg)
+            delta = treat - f.base
+            for start in range(0, len(f.gamma), f.rt.draw_batch):
+                ix = slice(start, start + f.rt.draw_batch)
+                out[ix] = f.units[None] * np.exp(np.einsum("sgn,gtn->sgt", f.gamma[ix], delta))
+            return out
         r = self._raw(treat)
         if not self.log:
             return r
         return self.P.money["units"][None] * np.exp(r - self._raw_act)
 
     def run_mask(self, mask: np.ndarray, zero_keys=PROMO_KEYS, plan: dict | None = None,
-                 fixed_cost: float = 0.0, Qc: np.ndarray | None = None) -> dict:
+                 fixed_cost: float = 0.0, Qc: np.ndarray | None = None, keep_draws: bool = True) -> dict:
         """mask: (G,T) bool。zero_keys：反事实中在 mask 内置 0 的变量。
         plan=None 时为"去掉活动"；否则为方案：把 mask 内的 x_price/x_order/x_gift 设为 plan 值，
         与 mask 内置 0 的反事实比较。"""
         P, M = self.P, self.M
         x = P.x
         zero = {k: np.where(mask, 0.0, x[k]) for k in zero_keys if k in x}
-        if Qc is None:  # 同一个 mask 反复评估不同方案时，可以把反事实件数传进来，省一次计算
-            tr_cf, _ = P.treatments(zero)
+        cache_key = (tuple(zero), mask.shape, mask.tobytes())
+        if self._mask_cache is None or self._mask_cache[0] != cache_key:
+            self._mask_cache = (cache_key, P.treatments(zero)[0])
+        tr_cf = self._mask_cache[1]
+        fast = self.fast is not None and Qc is None
+        if Qc is None and not fast:
             Qc = self._eo(tr_cf)
+        tr_p = None
         if plan is None:
-            Qa = self.Q_act
+            Qa = None if fast else (self._eo(P.treatments()[0]) if self.fast else self.Q_act)
             paid_a, gift_a, comm_a = M.paid_u, M.gift_u, M.comm_rate
         else:
             xp = np.where(mask, plan["x_price"], x["x_price"])
             xo = np.where(mask, plan["x_order"], x["x_order"])
             xg = np.where(mask, plan["x_gift"], x["x_gift"])
             tr_p, _ = P.treatments({**zero, "x_price": xp, "x_order": xo, "x_gift": xg})
-            Qa = self._eo(tr_p)
+            Qa = None if fast else self._eo(tr_p)
             # 方案下的平均实收：常态日平均实收 − 传导系数 ×（峰值总降幅）
             paid_a = np.where(mask, M.paid_base_u - M.retail_u * P.pass_through * (xp + xo), M.paid_u)
             gift_a = np.where(mask, M.retail_u * (P.base_mean["gift_rate"] + xg), M.gift_u)
@@ -132,13 +154,20 @@ class CF:
         gift_c = np.where(mask, M.gift_base_u, gift_a)
         comm_c = np.where(mask, M.comm_base, comm_a)
         m_a = M.margin(paid_a, gift_a, comm_a)
+        if fast:
+            terms = np.stack([m_a, (paid_c - paid_a) * (1 - M.fee), gift_a - gift_c,
+                              comm_a * paid_a - comm_c * paid_c])
+            return dict(self.fast.reduce(tr_p, tr_cf, terms, keep_draws=keep_draws), fixed=fixed_cost)
         dQ = Qa - Qc                                                           # (S,G,T)
         vol = (dQ * m_a).sum(axis=2)                                           # (S,G)
         leak_p = (Qc * ((paid_c - paid_a) * (1 - M.fee))).sum(axis=2)
         leak_g = (Qc * (gift_a - gift_c)).sum(axis=2)
         comm_x = (Qc * (comm_a * paid_a - comm_c * paid_c)).sum(axis=2)
-        return dict(dQ_g=dQ.sum(axis=2), vol_g=vol, leak_p_g=leak_p, leak_g_g=leak_g, comm_g=comm_x,
-                    dprofit_g=vol - leak_p - leak_g - comm_x, fixed=fixed_cost, dQ=dQ)
+        res = dict(dQ_g=dQ.sum(axis=2), vol_g=vol, leak_p_g=leak_p, leak_g_g=leak_g, comm_g=comm_x,
+                   dprofit_g=vol - leak_p - leak_g - comm_x, fixed=fixed_cost)
+        if keep_draws:
+            res["dQ"] = dQ
+        return res
 
 
 def _q(v, p):
@@ -162,12 +191,12 @@ def depth_response(cf: "CF", mults=(0.25, 0.5, 0.75, 1.0, 1.25, 1.5)) -> pd.Data
         d1, dmax = float(depth[on].mean()), float(depth.max())
         mask = np.zeros((G, T), bool)
         mask[g, on] = True   # 只动有超额力度的日子；其余日子（力度在常态附近的小幅波动）两边都保持实际值
-        Qc = cf._eo(P.treatments({k: np.where(mask, 0.0, x[k]) for k in PROMO_KEYS})[0])
+        Qc = None if cf.fast else cf._eo(P.treatments({k: np.where(mask, 0.0, x[k]) for k in PROMO_KEYS})[0])
         base = dict(unit=u, promo_days=int(on.sum()), hist_avg_depth=d1, hist_max_depth=dmax)
         rows.append(dict(**base, mult=0.0, avg_depth=0.0, incr_units_mean=0.0, incr_units_p10=0.0, incr_units_p90=0.0,
                          incr_profit_mean=0.0, incr_profit_p10=0.0, incr_profit_p90=0.0, p_profit_positive=np.nan))
         for m in mults:
-            s = summarize(cf.run_mask(mask, plan={k: m * x[k] for k in PROMO_KEYS}, Qc=Qc))
+            s = summarize(cf.run_mask(mask, plan={k: m * x[k] for k in PROMO_KEYS}, Qc=Qc, keep_draws=False))
             rows.append(dict(**base, mult=float(m), avg_depth=m * d1,
                              **{k: s[k] for k in ("incr_units_mean", "incr_units_p10", "incr_units_p90", "incr_profit_mean",
                                                   "incr_profit_p10", "incr_profit_p90", "p_profit_positive")}))
@@ -234,12 +263,14 @@ def run_all(cf: CF, sku_day: pd.DataFrame, cfg: Config) -> dict[str, pd.DataFram
     rows, by_unit, by_sku = [], [], []
     singles = {k: v for k, v in masks.items() if k not in AGG}
     for aid, (m, keys) in masks.items():
+        if not m.any():
+            continue
         if aid in AGG:
             kinds = {"ALL_CALENDAR": ("calendar",), "ALL_LIVE": ("live",), "ALL_EXECUTED": ("calendar", "live")}[aid]
             fixed = float(meta.loc[meta["kind"].isin(kinds), "fixed_cost"].sum())
         else:
             fixed = float(meta.loc[aid, "fixed_cost"]) if aid in meta.index else 0.0
-        res = cf.run_mask(m, zero_keys=keys, fixed_cost=fixed)
+        res = cf.run_mask(m, zero_keys=keys, fixed_cost=fixed, keep_draws=False)
         s = summarize(res)
         tcols = np.nonzero(m.any(axis=0))[0]
         t0, t1 = P.dates[tcols.min()], P.dates[tcols.max()]

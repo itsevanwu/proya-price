@@ -17,6 +17,8 @@ import pandas as pd
 
 from . import io_loaders, preprocess
 from .config import Config
+from .runtime import get_runtime
+from .table_cache import read_csv_files
 
 SUM_KEYS = {"checks": None, "channel_counts": ["channel"], "platform_counts": ["platform_name"],
             "refund_status_counts": ["refund_status"], "coupons": ["coupon"], "goods_map": ["goods_id", "sku"]}
@@ -24,15 +26,15 @@ CHUNK_SUMMARIES = ("sku_attr", *SUM_KEYS)
 ORDER_RESULTS = ("sku_day", "sku_attr", "code_day", "goods_map", "checks")
 
 
-def _read(d: Path, name: str) -> pd.DataFrame | None:
+def _read(d: Path, name: str, cache_dir=None) -> pd.DataFrame | None:
     f = d / f"{name}.csv"
     if f.exists():
-        df = pd.read_csv(f, dtype=str, keep_default_na=False)
+        df = read_csv_files([f], cache_dir)
     elif (d / name).is_dir():
         fs = sorted((d / name).glob("*.csv"))
         if not fs:
             return None
-        df = pd.concat([pd.read_csv(x, dtype=str, keep_default_na=False) for x in fs], ignore_index=True)
+        df = read_csv_files(fs, cache_dir)
     else:
         return None
     df.columns = [c.strip().lower() for c in df.columns]
@@ -79,7 +81,7 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
     agg = {}
     for name in ["sku_day", "sku_attr", "code_day", "goods_map", "channel_counts", "checks", "expense_day", "platform_counts",
                  "refund_status_counts", "coupons", "products", "promotions", "live"]:
-        agg[name] = _read(d, name)
+        agg[name] = _read(d, name, get_runtime(cfg).work_dir)
     missing = [n for n in ["sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"] if agg[n] is None]
     if missing:
         raise FileNotFoundError(f"{d} 下缺少汇总结果：{missing}（先运行 fetch_mc）")

@@ -68,6 +68,14 @@ def _dilate(mask: np.ndarray, pre: int, post: int) -> np.ndarray:
 
 
 def _roll(arr: np.ndarray, window: int, min_obs: int, how: str, q: float = 0.5, step: float = 0.01) -> np.ndarray:
+    if how in ("median", "quantile"):
+        frame = pd.DataFrame(arr.T)
+        rolling = frame.rolling(window, center=True, min_periods=min_obs)
+        values = rolling.median() if how == "median" else rolling.quantile(q)
+        values = values.ffill().bfill()
+        for g in values.columns[values.isna().all()]:
+            values[g] = np.nanmedian(arr[g]) if np.isfinite(arr[g]).any() else 0.0
+        return values.to_numpy().T.astype(arr.dtype, copy=False)
     out = np.empty_like(arr)
     for g in range(arr.shape[0]):
         s = pd.Series(arr[g])

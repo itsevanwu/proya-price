@@ -19,6 +19,11 @@ from __future__ import annotations
 
 import re
 
+from . import runtime
+
+if __name__ == "__main__":
+    runtime.bootstrap()
+
 import numpy as np
 import pandas as pd
 
@@ -97,7 +102,7 @@ def run_plans(cf: CF, plans: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
             rows.append(dict(plan_id=p["plan_id"], plan_name=p["plan_name"], error="窗口或范围没有匹配到单元/日期"))
             continue
         plan = plan_x(cf, mask, p)
-        res = cf.run_mask(mask, plan=plan, fixed_cost=float(np.nan_to_num(_num(p, "fixed_cost"))))
+        res = cf.run_mask(mask, plan=plan, fixed_cost=float(np.nan_to_num(_num(p, "fixed_cost"))), keep_draws=False)
         rows.append(dict(plan_id=p["plan_id"], plan_name=p["plan_name"], scope=p["scope"],
                          start=p["start"], end=p["end"], std_price_ratio=_num(p, "std_price_ratio"),
                          peak_price_ratio=_num(p, "peak_price_ratio"), **_implied(cf, mask, plan),
@@ -125,7 +130,7 @@ def depth_scan(cf: CF, plans: pd.DataFrame, grid=None) -> pd.DataFrame:
                 q = dict(p)
                 q["peak_price_ratio"] = std - d
                 plan = plan_x(cf, mask, q)
-                s = summarize(cf.run_mask(mask, plan=plan, fixed_cost=fixed))
+                s = summarize(cf.run_mask(mask, plan=plan, fixed_cost=fixed, keep_draws=False))
                 rows.append(dict(plan_id=p["plan_id"], scan="peak_price_ratio", value=round(std - d, 3),
                                  extrapolated=float(plan["x_order"][mask].max()) > hist_max["x_order"],
                                  **_implied(cf, mask, plan), **s))
@@ -135,7 +140,7 @@ def depth_scan(cf: CF, plans: pd.DataFrame, grid=None) -> pd.DataFrame:
                 q = dict(p)
                 q["x_price"] = d
                 plan = plan_x(cf, mask, q)
-                s = summarize(cf.run_mask(mask, plan=plan, fixed_cost=fixed))
+                s = summarize(cf.run_mask(mask, plan=plan, fixed_cost=fixed, keep_draws=False))
                 rows.append(dict(plan_id=p["plan_id"], scan="x_price", value=d, extrapolated=d > hist_max["x_price"],
                                  **_implied(cf, mask, plan), **s))
     return pd.DataFrame(rows)
@@ -187,10 +192,13 @@ def main(argv=None):
     ap.add_argument("--plans", required=True, help="方案表 csv，字段见本文件开头")
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="agg")
     ap.add_argument("--data-dir", help="汇总默认 input/data_agg，明细默认 input/data_raw")
+    runtime.add_arguments(ap)
     a = ap.parse_args(argv)
     t0 = time.time()
     out = Path(a.out)
     cfg = _load_cfg(out)
+    cfg.runtime = runtime.options(a)
+    runtime.initialize(cfg)
     cfg.source.data_dir = a.data_dir or (AGG_DATA_DIR if a.source == "agg" else RAW_DATA_DIR)
     if a.source == "synth":
         from . import synth

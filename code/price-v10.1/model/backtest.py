@@ -26,6 +26,11 @@ import os
 import time
 import warnings
 
+from . import runtime
+
+if __name__ == "__main__":
+    runtime.bootstrap()
+
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 warnings.filterwarnings("ignore")
 
@@ -40,20 +45,8 @@ from .config import AGG_DATA_DIR, BACKTEST_RESULT_DIR, Config, apply_spec, spec_
 
 def predictive_draws(mmm, P, cfg: Config, seed: int = 0) -> np.ndarray:
     """(S,G,T) 件数的预测分布（后验期望 + 观测噪声）。"""
-    from meridian.analysis import analyzer
-    an = analyzer.Analyzer(mmm)
-    r = np.asarray(an.expected_outcome(use_kpi=True, aggregate_geos=False, aggregate_times=False))
-    C, D, G, T = r.shape
-    r = r.reshape(C * D, G, T)
-    sig = np.asarray(mmm.inference_data.posterior["sigma"]).reshape(C * D, -1)  # (S,1) 或 (S,G)
-    scale = float(np.asarray(mmm.kpi_transformer.population_scaled_stdev))
-    pop = np.asarray(mmm.input_data.population, dtype=float)
-    sd = sig[:, :, None] * scale * (pop[None, :, None] if sig.shape[1] == G else pop.mean())
-    z = np.random.default_rng(seed).standard_normal(r.shape)
-    y = r + sd * z
-    if cfg.model.kpi_transform == "log":
-        return np.clip(np.expm1(y), 0, None)
-    return np.clip(y, 0, None)
+    from .posterior import predictive_draws as draw_batches
+    return draw_batches(mmm, cfg, seed=seed)
 
 
 def _mape(a, p):
@@ -170,9 +163,13 @@ def main(argv=None):
     ap.add_argument("--event-geo-sd", type=float, help="大促系数在单元间的差异先验，默认 0.5；0.01 = 各单元相同（v9）")
     ap.add_argument("--seed", type=int, help="MCMC 随机种子（换种子复核用）")
     ap.add_argument("--mcmc", help="链数,adapt,burnin,keep")
+    runtime.add_arguments(ap)
     a = ap.parse_args(argv)
 
     cfg = apply_spec(Config(), a.spec, a.ad_mode)
+    cfg.runtime = runtime.options(a)
+    runtime_info = runtime.initialize(cfg)
+    timing = runtime.Timings()
     if a.seed is not None:
         cfg.model.seed = a.seed
     if a.media_scale:
@@ -216,6 +213,7 @@ def main(argv=None):
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)
     print(f"[{time.time() - t0:.0f}s] 读入完成")
+    timing.mark("load")
 
     summ, daily, acts = [], [], []
     for cut in [c.strip() for c in a.cutoffs.split(",") if c.strip()]:
@@ -231,6 +229,9 @@ def main(argv=None):
         pd.DataFrame(summ).to_csv(out / "backtest_summary.csv", index=False, encoding="utf-8-sig")
         pd.concat(daily).to_csv(out / "backtest_daily.csv", index=False, encoding="utf-8-sig")
         pd.concat(acts).to_csv(out / "backtest_activity.csv", index=False, encoding="utf-8-sig")
+        timing.mark(f"fold_{cut}")
+        timing.save(out / "performance.json", runtime_info)
+        runtime.release_fold()
     print(f"[{time.time() - t0:.0f}s] 完成。输出在 {out}")
 
 

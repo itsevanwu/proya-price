@@ -32,6 +32,11 @@ import os
 import warnings
 from pathlib import Path
 
+from . import runtime
+
+if __name__ == "__main__":
+    runtime.bootstrap()
+
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 warnings.filterwarnings("ignore")
 
@@ -75,11 +80,7 @@ def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFr
     dates = pd.to_datetime([str(t) for t in idata.time.values])
     kpi = np.asarray(idata.kpi, dtype=float)
     U = np.clip(np.expm1(kpi), 0, None) if cfg.model.kpi_transform == "log" else kpi
-    an = analyzer.Analyzer(mmm)
-
-    def raw(nd=None):
-        r = np.asarray(an.expected_outcome(use_kpi=True, aggregate_geos=False, aggregate_times=False, new_data=nd))
-        return r.reshape(-1, r.shape[-2], r.shape[-1])
+    from .posterior import anchored_scenarios
 
     # 拟合：预测分布（含观测噪声）
     draws = predictive_draws(mmm, None, cfg)
@@ -89,9 +90,9 @@ def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFr
         fit.append(pd.DataFrame({"date": dates, "unit": name, "actual": U[g], "pred": d.mean(0),
                                  "p10": np.quantile(d, .1, 0), "p90": np.quantile(d, .9, 0)}))
     fit = pd.concat(fit, ignore_index=True)
+    del draws
 
     # 分解：分别去掉 促销力度 / 达播 / 广告，看销量少多少；剩下的是基础销量
-    r0 = raw()
     tr = np.asarray(idata.non_media_treatments, dtype=float)
     names = [str(n) for n in idata.non_media_treatments.coords[idata.non_media_treatments.dims[-1]].values]
     promo = [i for i, n in enumerate(names) if n in PROMO_VARS]
@@ -115,8 +116,7 @@ def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFr
             cc = ctrl.copy()
             cc[..., ad_c] = 0.0
             nd["controls"] = cc
-        r = raw(DataTensors(**nd))
-        return (U[None] * np.exp(r - r0)).mean(0) if log else U - (r0 - r).mean(0)
+        return DataTensors(**nd)
 
     # Shapley 分摊：对数模型里各组是乘法关系，"分别去掉一组"的差额加起来会大于总量。
     # 对每一组，取它在所有"其他组去掉/保留"组合下的边际贡献的加权平均，各组之和恰好 = 实际 − 基础
@@ -126,17 +126,16 @@ def model_tables(out: Path, cfg: Config) -> tuple[pd.DataFrame | None, pd.DataFr
     groups = {k: v for k, v in groups.items() if v.get("idx") or v.get("media")}
     names_g = list(groups)
     n = len(names_g)
-    cache = {}
+    requests = {}
+    for count in range(1, n + 1):
+        for subset in itertools.combinations(names_g, count):
+            idx = sum((groups[k].get("idx", []) for k in subset), [])
+            requests[frozenset(subset)] = without(idx or None, media=any(groups[k].get("media") for k in subset))
+    cache = anchored_scenarios(mmm, cfg, U, requests)
+    cache[frozenset()] = U.astype(float)
 
     def q(S):
-        S = frozenset(S)
-        if S not in cache:
-            if not S:
-                cache[S] = U.astype(float)
-            else:
-                idx = sum((groups[k].get("idx", []) for k in S), [])
-                cache[S] = without(idx or None, media=any(groups[k].get("media") for k in S))
-        return cache[S]
+        return cache[frozenset(S)]
 
     c = {k: np.zeros_like(U, dtype=float) for k in ["促销力度", "达播", "广告"]}
     for k in names_g:
@@ -180,16 +179,7 @@ def extra_tables(out: Path, cfg: Config) -> dict:
     log = cfg.model.kpi_transform == "log"
     kpi = np.asarray(idata.kpi, dtype=float)
     U = np.clip(np.expm1(kpi), 0, None) if log else kpi
-    an = analyzer.Analyzer(mmm)
-
-    def raw(nd=None):
-        r = np.asarray(an.expected_outcome(use_kpi=True, aggregate_geos=False, aggregate_times=False, new_data=nd))
-        return r.reshape(-1, r.shape[-2], r.shape[-1])
-
-    r0 = raw()
-
-    def units(r):  # (S,G,T) 给定输入下的件数
-        return U[None] * np.exp(r - r0) if log else U[None] - (r0 - r)
+    from .posterior import anchored_scenarios
 
     tr = np.asarray(idata.non_media_treatments, dtype=float) if idata.non_media_treatments is not None else None
     media = np.asarray(idata.media, dtype=float) if idata.media is not None else None
@@ -216,18 +206,15 @@ def extra_tables(out: Path, cfg: Config) -> dict:
             if ad_c is not None:
                 cc[..., ad_c] = 0.0
 
-            def level(c):
-                return units(raw(DataTensors(**nd, controls=c))).mean(0)
-
-            B = [level(cc)]
+            requests = {0: DataTensors(**nd, controls=cc.copy())}
             for k in ["大促变量", "爆发日", "季节", "星期"]:
                 if grp[k]:
                     cc = cc.copy()
                     # 大促、爆发日：置 0 = 没有这个节点；季节、星期：换成全期平均值 = 平均季节、平均星期
                     cc[..., grp[k]] = 0.0 if k in ("大促变量", "爆发日") else ctrl[..., grp[k]].mean(axis=(0, 1))
-                    B.append(level(cc))
-                else:
-                    B.append(B[-1])
+                requests[len(requests)] = DataTensors(**nd, controls=cc.copy())
+            means = anchored_scenarios(mmm, cfg, U, requests)
+            B = [means[i] for i in range(5)]
             in_ev = (ctrl[..., grp["大促变量"] + grp["爆发日"]].sum(axis=-1) > 0) if (grp["大促变量"] or grp["爆发日"]) \
                 else np.zeros((G, T), bool)
             rows = []
@@ -246,14 +233,15 @@ def extra_tables(out: Path, cfg: Config) -> dict:
         try:
             spend = np.asarray(idata.media_spend, dtype=float) if idata.media_spend is not None else media
             spend_day = spend.reshape(G, -1, spend.shape[-1]).sum(axis=-1).mean(axis=1)   # (G,) 日均花费
-            Q = {}
+            requests = {}
             for m in AD_MULTS:
                 nd = {"media": media * m}
                 if ad_c is not None:  # ad_mode="control"：ad_log = log(1 + 滞后花费 / 均值)，花费乘 m 等价于下式
                     c2 = ctrl.copy()
                     c2[..., ad_c] = np.log1p(m * np.expm1(ctrl[..., ad_c]))
                     nd["controls"] = c2
-                Q[m] = units(raw(DataTensors(**nd))).sum(axis=2) / T                   # (S,G) 件数 / 天
+                requests[m] = DataTensors(**nd)
+            Q = {m: q / T for m, q in anchored_scenarios(mmm, cfg, U, requests, aggregate_times=True).items()}
             rows = []
             for m in AD_MULTS:
                 d = Q[m] - Q[0.0]
@@ -1017,9 +1005,13 @@ def main(argv=None):
     ap.add_argument("--backtest", help="backtest 的输出目录（可选）")
     ap.add_argument("--cdn", action="store_true", help="plotly 脚本从网上加载（文件更小，需要联网才能打开）")
     ap.add_argument("--meridian-summary", action="store_true", help="另生成 Meridian 自带的报告（广告视角）")
+    runtime.add_arguments(ap)
     a = ap.parse_args(argv)
     out = Path(a.out)
     cfg = Config()
+    cfg.runtime = runtime.options(a)
+    if (out / "mmm.pkl").exists():
+        runtime.initialize(cfg)
     ri = out / "run_info.json"
     if ri.exists():
         cfg.model.kpi_transform = json.loads(ri.read_text(encoding="utf-8")).get("kpi_transform", cfg.model.kpi_transform)

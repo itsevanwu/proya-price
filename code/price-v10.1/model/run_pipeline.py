@@ -14,6 +14,11 @@ import time
 import warnings
 from pathlib import Path
 
+from . import runtime
+
+if __name__ == "__main__":
+    runtime.bootstrap()
+
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 warnings.filterwarnings("ignore")
 
@@ -58,9 +63,13 @@ def main(argv=None):
     ap.add_argument("--event-geo-sd", type=float, help="大促系数在单元间的差异先验，默认 0.5；0.01 = 各单元相同（v9）")
     ap.add_argument("--seed", type=int, help="MCMC 随机种子（换种子复核用）")
     ap.add_argument("--mcmc", help="自定义采样：链数,adapt,burnin,keep，例如 2,300,300,300")
+    runtime.add_arguments(ap)
     a = ap.parse_args(argv)
 
     cfg = apply_spec(Config(), a.spec, a.ad_mode)
+    cfg.runtime = runtime.options(a)
+    timing = runtime.Timings()
+    runtime_info = {} if a.checks_only else runtime.initialize(cfg)
     if a.seed is not None:
         cfg.model.seed = a.seed
     if a.media_scale:
@@ -119,6 +128,7 @@ def main(argv=None):
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)
     print(f"[{time.time() - t0:.0f}s] 读入：" + ", ".join(f"{k} {len(v) if v is not None else '无'}" for k, v in tables.items() if not k.startswith("_")))
+    timing.mark("load")
 
     pre = preprocess.build(tables, cfg)
     P = features.build(pre, tables, cfg)
@@ -140,7 +150,9 @@ def main(argv=None):
                          "base_gift_rate_median": np.nanmedian(P.base["gift_rate"], 1),
                          "x_price_max": P.x["x_price"].max(1), "x_price_p95": np.quantile(P.x["x_price"], .95, axis=1)})
     _save(out, "baseline_summary", base)
+    timing.mark("preprocess_features_checks")
     if a.checks_only:
+        timing.save(out / "performance.json", runtime_info)
         print(f"完成（只做检查）。输出在 {out}")
         return
 
@@ -153,12 +165,15 @@ def main(argv=None):
         pfe = panel_check.activity_increments(P, fits)
         _save(out, "panel_fe_activity", pfe)
         print(f"[{time.time() - t0:.0f}s] 面板回归完成")
+    timing.mark("panel_regression")
 
     from . import counterfactual, model
     mmm, names = model.fit(P, cfg, quick=a.quick)
     print(f"[{time.time() - t0:.0f}s] Meridian 采样完成")
+    timing.mark("sampling")
     for k, df in model.diagnostics(mmm, names, P).items():
         _save(out, k, df)
+    timing.mark("diagnostics")
     cf = counterfactual.CF(mmm, P, cfg)
     res = counterfactual.run_all(cf, pre["sku_day"], cfg)
     if truth is not None:
@@ -169,9 +184,11 @@ def main(argv=None):
     for k, df in res.items():
         _save(out, k, df)
     print(f"[{time.time() - t0:.0f}s] 反事实完成")
+    timing.mark("counterfactual")
     if not a.skip_curves:
         _save(out, "depth_response", counterfactual.depth_response(cf))
         print(f"[{time.time() - t0:.0f}s] 力度响应曲线完成")
+    timing.mark("depth_response")
 
     # 待审批方案
     plans = None
@@ -190,6 +207,7 @@ def main(argv=None):
         _save(out, "pending_plan_sim", sim)
         _save(out, "pending_plan_extrapolation", warn)
         _save(out, "depth_scan", scenario.depth_scan(cf, plans))
+    timing.mark("plans")
     with open(out / "mmm.pkl", "wb") as f:
         pickle.dump(mmm, f)
     with open(out / "config.pkl", "wb") as f:  # 建模时的全部设定：方案模拟、回测复用
@@ -201,11 +219,14 @@ def main(argv=None):
                                                        settings={**spec_summary(cfg), **({"mcmc": [cfg.model.quick[k] for k in
                                                                  ("n_chains", "n_adapt", "n_burnin", "n_keep")]} if a.quick else {})},
                                                        seconds=round(time.time() - t0)), ensure_ascii=False, indent=1))
+    timing.mark("save_model")
     try:  # 可视化报告：out/report.html
         from . import report
         print(f"[{time.time() - t0:.0f}s] 报告：{report.build(out, cfg)}")
     except Exception as e:  # noqa: BLE001
         print(f"报告生成失败（不影响结果文件）：{e!r}；可单独运行 python -m model.report --out {out}")
+    timing.mark("report")
+    timing.save(out / "performance.json", runtime_info)
     print(f"[{time.time() - t0:.0f}s] 完成。输出在 {out}")
 
 

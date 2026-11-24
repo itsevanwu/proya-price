@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .runtime import RuntimeConfig
+
 AGG_DATA_DIR = "./input/data_agg"
 RAW_DATA_DIR = "./input/data_raw"
 INPUT_CHECKS_DIR = "./input/out_checks"
@@ -193,9 +195,9 @@ class FeatureConfig:
 @dataclass
 class ModelConfig:
     n_chains: int = 4
-    n_adapt: int = 500
-    n_burnin: int = 500
-    n_keep: int = 500
+    n_adapt: int = 1000
+    n_burnin: int = 1000
+    n_keep: int = 1000
     seed: int = 7
     # KPI 形式："log" = 对 log(1+净件数) 建模（乘法需求：同样力度在大促日带来的件数更多），
     # 反事实时按 exp(差值) 换算回件数；"level" = Meridian 默认的加法模型
@@ -248,6 +250,7 @@ class McConfig:
 
 @dataclass
 class Config:
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     source: SourceConfig = field(default_factory=SourceConfig)
     scope: ScopeConfig = field(default_factory=ScopeConfig)
     product: ProductConfig = field(default_factory=ProductConfig)
