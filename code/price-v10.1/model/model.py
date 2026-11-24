@@ -123,7 +123,8 @@ def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | N
     )
 
 
-def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None = None):
+def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None = None, *,
+        target_accept: float | None = None):
     from meridian.model import model
     treat, names = P.treatments()
     data = build_input_data(P, treat, names, cfg)
@@ -135,6 +136,8 @@ def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None =
         kw.update(mc.quick)
     rt = get_runtime(cfg)
     kw["n_chains"] = chain_batches(kw["n_chains"], rt.chain_batch)
+    if target_accept is not None:
+        kw["dual_averaging_kwargs"] = {"target_accept_prob": target_accept}
     mmm.sample_posterior(**kw, seed=mc.seed, reconstruction_batch_size=rt.reconstruction_batch)
     return mmm, names
 

@@ -19,7 +19,7 @@ from . import runtime
 
 BRANCH = "codex/formal-2024-2025-backtest-2026"
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124"
+DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_accept097"
 FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
          ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
 
@@ -140,7 +140,7 @@ def worker(a):
         training = features.build(pre, tables, cfg)
         training.sku_map.to_csv(folder / "training_sku_map.csv", index=False)
         stage("MCMC 采样")
-        mmm, _ = model.fit(training, cfg, quick=a.quick)
+        mmm, _ = model.fit(training, cfg, quick=a.quick, target_accept=a.target_accept)
         stage("保存模型恢复文件")
         checkpoint_save(folder, mmm, training, cfg)
     stage("收敛诊断")
@@ -291,6 +291,7 @@ def supervisor(a):
     packages = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions()}
     identity = {"input_sha256": inputs, "source_sha256": code, "quick": a.quick,
                 "mcmc": [4, 1000, 1000, 1000], "seed": 7, "scope": "all_channels",
+                "target_accept": a.target_accept,
                 "runtime": vars(runtime.options(a)), "packages": packages}
     signature = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     manifest_path = root / "run_manifest.json"
@@ -303,7 +304,8 @@ def supervisor(a):
                                    "folds": FOLDS, "created_at": now()})
     start = time.time()
     progress = {"state": "running", "pid": os.getpid(), "host": socket.gethostname(), "branch": BRANCH, "started_at": now(),
-                "total_fits": 4, "completed_fits": 0, "mcmc_steps": "见 Meridian 日志；不推算采样百分比"}
+                "total_fits": 4, "completed_fits": 0, "target_accept": a.target_accept,
+                "mcmc_steps": "见 Meridian 日志；不推算采样百分比"}
     def publish(**values):
         progress.update(values, updated_at=now(), elapsed_seconds=round(time.time() - start), gpu=gpu_status())
         write_json(root / "progress.json", progress)
@@ -320,7 +322,8 @@ def supervisor(a):
             log = folder / "worker.log"
             args = [sys.executable, "-u", "-m", "model.formal_run", "worker", "--out", str(root),
                     "--data-dir", str(a.data_dir), "--worker-cutoff", cutoff, "--worker-end", end,
-                    "--device", a.device, "--precision", a.precision, "--work-dir", str(a.work_dir)]
+                    "--device", a.device, "--precision", a.precision, "--work-dir", str(a.work_dir),
+                    "--target-accept", str(a.target_accept)]
             if a.quick:
                 args.append("--quick")
             publish(stage="启动拟合", cutoff=cutoff, test_end=end, completed_fits=i)
@@ -349,12 +352,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("action", choices=["run", "worker", "status", "watch"], nargs="?", default="run")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--target-accept", type=float, default=.97, help="NUTS 步长适配的目标接受概率")
     ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
     ap.add_argument("--worker-cutoff")
     ap.add_argument("--worker-end")
     ap.add_argument("--quick", action="store_true")
     runtime.add_arguments(ap)
     a = ap.parse_args()
+    if not 0 < a.target_accept < 1:
+        ap.error("--target-accept 必须大于 0、小于 1")
     if a.action in ("status", "watch"):
         while True:
             print(json.dumps(status(a.out), ensure_ascii=False, indent=2), flush=True)
