@@ -1,0 +1,10 @@
+{
+  "format": "gzip-pickle-shards-v1",
+  "parts": [
+    {
+      "file": "checkpoint.pkl.gz.part000",
+      "bytes": 28245009,
+      "sha256": "cc9da5beeb7ba28b4e1e63d20eef6ddd012c90fcc9525b0d2b059d4d0b2b392c"
+    }
+  ]
+}
