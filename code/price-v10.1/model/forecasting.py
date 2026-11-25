@@ -10,13 +10,17 @@ from . import features, preprocess
 from .posterior import allocate_draws, batches
 
 
-def linear_trend(mu, locations, future_days):
+def linear_trend(mu, locations, future_days, half_life=None):
     """逐个后验样本延伸最后两个趋势节点，不重新估计未来节点。"""
     points = np.asarray(locations, dtype=int)
     if len(points) < 2 or points[-1] <= points[-2]:
         raise ValueError("趋势外推需要至少两个不同的训练节点")
     slope = (mu[..., points[-1]] - mu[..., points[-2]]) / (points[-1] - points[-2])
     days = np.arange(1, future_days + 1)
+    if half_life is not None:
+        if half_life <= 0:
+            raise ValueError("趋势半衰期必须为正数")
+        days = np.cumsum(np.exp2(-(days - 1) / half_life))
     return np.concatenate([mu, mu[..., -1:] + slope[..., None] * days], axis=-1)
 
 
@@ -75,7 +79,8 @@ def latent_outcome(mmm, subset, training, panel):
     mu = np.asarray(subset["mu_t"])
     n_future = len(panel.dates) - len(training.dates)
     if n_future:
-        mu = linear_trend(mu, mmm.model_context.knot_info.knot_locations, n_future)
+        mu = linear_trend(mu, mmm.model_context.knot_info.knot_locations, n_future,
+                          training.cfg.model.forecast_trend_half_life)
     raw = values["tau_g"][..., None] + backend.to_tensor(mu[..., None, :].astype(dtype))
     raw = raw + backend.einsum("bsgf,gtf->bsgt", values["gamma_gc"], control)
     raw = raw + backend.einsum("bsgf,gtf->bsgt", values["gamma_gn"], non_media)
@@ -114,8 +119,15 @@ def forecast_draws(mmm, training, panel, cfg, seed=7):
     scale = float(np.asarray(mmm.kpi_transformer.population_scaled_stdev))
     pop = np.asarray(mmm.input_data.population)
     rngs = [np.random.default_rng(np.random.SeedSequence([seed, c])) for c in range(C)]
+    reference = None
+    if cfg.model.forecast_reference_days:
+        from .forecast_reference import historical_reference
+        if cfg.model.kpi_transform != "log":
+            raise ValueError("相似日校准仅用于对数销量")
+        reference = historical_reference(training, panel, cfg.model.forecast_reference_days)
     for ix, subset, _ in batches(mmm, cfg):
-        mean = latent_outcome(mmm, subset, training, panel)[:, :, n:]
+        latent = latent_outcome(mmm, subset, training, panel)
+        mean = reference.apply(latent, n) if reference else latent[:, :, n:]
         sigma = np.asarray(subset["sigma"]).reshape(len(mean), -1)
         sd = sigma[:, :, None] * scale * pop[None, :, None]
         y = mean + sd * rngs[ix.start // D].standard_normal(mean.shape)
@@ -161,6 +173,8 @@ def metrics(daily, unit_daily):
     return {
         "days": len(d),
         "mape_daily_total": float(((d.pred_mean[ok] - d.actual[ok]).abs() / d.actual[ok]).mean()) if ok.any() else None,
+        "wape_daily_total": float((d.pred_mean - d.actual).abs().sum() / actual_total) if actual_total else None,
+        "naive_wape_daily_total": float((d.naive - d.actual).abs().sum() / actual_total) if actual_total else None,
         "wmape_unit_day": float((unit_daily.pred_mean - unit_daily.actual).abs().sum() / actual_total) if actual_total else None,
         "bias_total": float(d.pred_mean.sum() / actual_total - 1) if actual_total else None,
         "r2_daily_total": float(1 - ((d.pred_mean - d.actual) ** 2).sum() / denominator) if denominator else None,

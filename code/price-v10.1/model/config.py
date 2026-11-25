@@ -132,6 +132,7 @@ class FeatureConfig:
     pre_days: int = 7
     post_days: int = 7
     lag_decay: float = 0.7          # 前后窗口内距离越远权重越小
+    saturate_price_depth: bool = False
     use_squared_depth: bool = True  # 非线性力度项
     # v10.1 将超额赠品成本率作为活动力度，并计入利润。
     use_gift: bool = True
@@ -152,6 +153,7 @@ class FeatureConfig:
     event_lead_days: dict = field(default_factory=dict)
     # 平台爆发日（v9.1）：大促窗口内、全店件数 ≥ 前后 29 天中位数 × peak_ratio 的日子，每天一个虚拟变量
     # （11-11、尾款日、618 当天等）。只在平台大促窗口内找，避免吸走自家活动的效果。0 = 不加
+    event_stage_controls: bool = False  # 已知大促排期的阶段首日和末日
     peak_ratio: float = 2.5
     peak_max_days: int = 40
     peak_days: tuple = ()           # 也可以直接指定日期，如 ("2025-11-11", "2025-10-24")；与自动识别的合并
@@ -202,6 +204,8 @@ class ModelConfig:
     # KPI 形式："log" = 对 log(1+净件数) 建模（乘法需求：同样力度在大促日带来的件数更多），
     # 反事实时按 exp(差值) 换算回件数；"level" = Meridian 默认的加法模型
     kpi_transform: str = "log"
+    forecast_reference_days: int = 0  # 0 使用原始预测，正数为训练期参照日期个数
+    forecast_trend_half_life: float | None = None
     knots_per_year: int = 2   # 时间趋势节点数（每年）；太密会把多周的大促期吸进趋势。v8 起 6 → 2
     # 广告（全部渠道合计）占净件数比例的先验 [核对]
     # 广告与活动常同步加码，不加约束时模型容易把促销效果算给广告。按业务经验设定，并做敏感性
@@ -296,7 +300,10 @@ def spec_summary(cfg: "Config") -> dict:
                 event_geo_sd=m.event_geo_sd,
                 model_channels=cfg.scope.model_channels, baseline=cfg.baseline.method,
                 top_price_quantile=cfg.baseline.top_price_quantile, use_gift=f.use_gift, treatment_prior_sd_by_var=m.treatment_prior_sd_by_var,
-                gift_geo_prior_sd=m.gift_geo_prior_sd,
+                gift_geo_prior_sd=m.gift_geo_prior_sd, use_squared_depth=f.use_squared_depth,
+                saturate_price_depth=f.saturate_price_depth,
+                event_stage_controls=f.event_stage_controls, forecast_reference_days=m.forecast_reference_days,
+                forecast_trend_half_life=m.forecast_trend_half_life,
                 media_unit_scale=m.media_unit_scale, unique_sigma=m.unique_sigma, baseline_geo=m.baseline_geo,
                 eta_m_sd=m.eta_m_sd, alpha_m_beta=m.alpha_m_beta, ec_m_loc=m.ec_m_loc, ec_m_sd=m.ec_m_sd,
                 mcmc=[m.n_chains, m.n_adapt, m.n_burnin, m.n_keep], seed=m.seed)

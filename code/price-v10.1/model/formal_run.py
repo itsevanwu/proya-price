@@ -17,11 +17,27 @@ import time
 
 from . import runtime
 
-BRANCH = "codex/formal-2024-2025-backtest-2026"
+BRANCH = "codex/optimize-rolling-forecast"
 ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = ROOT / "runs/formal_2024_2025_bt2026_20261124_gift_pool"
+PREVIOUS_RUN = ROOT / "runs/formal_2024_2025_bt2026_20261124_gift_pool"
+DEFAULT_OUT = ROOT / "runs/rolling_optimization_combined"
+VARIANTS = ("combined", "calibration", "response")
 FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
          ("2026-04-30", "2026-06-30"), ("2026-06-30", "2026-08-31")]
+
+
+def configure_variant(cfg, variant):
+    if variant not in VARIANTS:
+        raise ValueError(f"未知优化方案 {variant}")
+    cfg.model.gift_geo_prior_sd = 0.05
+    if variant in ("combined", "calibration"):
+        cfg.model.forecast_reference_days = 14
+        cfg.model.forecast_trend_half_life = 28.0
+    if variant in ("combined", "response"):
+        cfg.feature.use_squared_depth = False
+        cfg.feature.saturate_price_depth = True
+        cfg.feature.event_stage_controls = True
+        cfg.feature.peak_ratio = 0.0
 
 
 def now():
@@ -86,6 +102,41 @@ def checkpoint_load(folder):
         temp.unlink(missing_ok=True)
 
 
+def preflight(a):
+    """用四个真实日期窗口检查模型和预测路径，只抽先验样本。"""
+    import numpy as np
+    from meridian.model.model import Meridian
+    from . import agg, features, forecasting, model, preprocess
+    from .config import Config, apply_spec
+    from .forecast_reference import historical_reference
+
+    cfg = apply_spec(Config(), "v10")
+    configure_variant(cfg, a.variant)
+    cfg.runtime = runtime.options(a)
+    runtime.initialize(cfg)
+    cfg.source.data_dir = str(a.data_dir)
+    tables = agg.load_tables(cfg, start="2024-01-01", end=FOLDS[0][1], all_channels=True)
+    for cutoff, end in FOLDS:
+        cfg.scope.end = cutoff
+        panel = features.build(preprocess.build(tables, cfg), tables, cfg)
+        values, names = panel.treatments()
+        mmm = Meridian(input_data=model.build_input_data(panel, values, names, cfg),
+                       model_spec=model.build_spec(panel, names, cfg))
+        mmm.sample_prior(2, seed=cfg.model.seed)
+        future, _, _ = forecasting.build_prediction_panel(tables, panel, cfg, end)
+        y = forecasting.latent_outcome(mmm, mmm.inference_data.prior, panel, future)
+        n = len(panel.dates)
+        if cfg.model.forecast_reference_days:
+            ref = historical_reference(panel, future, cfg.model.forecast_reference_days)
+            y = ref.apply(y, n)
+        else:
+            y = y[:, :, n:]
+        expected = (2, len(panel.units), len(future.dates) - n)
+        if y.shape != expected or not np.isfinite(y).all():
+            raise ValueError(f"{cutoff} 预测维度或数值异常")
+        print(f"{cutoff} 校验通过，单元 {y.shape[1]} 个，预测 {y.shape[2]} 天", flush=True)
+
+
 def worker(a):
     import numpy as np
     import pandas as pd
@@ -98,7 +149,7 @@ def worker(a):
         write_json(folder / "stage.json", {"cutoff": a.worker_cutoff, "stage": name, "updated_at": now()})
     stage("读取输入")
     cfg = apply_spec(Config(), "v10")
-    cfg.model.gift_geo_prior_sd = 0.05
+    configure_variant(cfg, a.variant)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
     cfg.source.data_dir = str(a.data_dir)
@@ -217,8 +268,28 @@ def collect(root):
             scores[key]["act_window_mape"] = float(activities.err_pct.abs().mean())
             scores[key]["act_window_coverage80"] = float(activities.in_80.mean())
     write_json(root / "comparison.json", scores)
+    compare_rolling_folds(root, rd, ru)
     from .validation_report import build
     build(root)
+
+
+def compare_rolling_folds(root, daily, unit_daily):
+    """所有指标都基于同一折建模范围，用日期和实际销量核对历史对照。"""
+    import numpy as np
+    import pandas as pd
+    from .forecasting import metrics
+
+    baseline = pd.read_csv(PREVIOUS_RUN / "rolling/daily.csv", parse_dates=["date"])
+    rows = []
+    for cutoff, current in daily.groupby("cutoff"):
+        stats = metrics(current, unit_daily[unit_daily.cutoff.eq(cutoff)])
+        previous = baseline[baseline.cutoff.eq(cutoff)].set_index("date").reindex(current.date)
+        comparable = np.allclose(current.actual, previous.actual, rtol=1e-9, atol=1e-6)
+        actual = current.actual.sum()
+        previous_wape = ((previous.pred_mean - previous.actual).abs().sum() / actual
+                         if comparable and actual > 0 else np.nan)
+        rows.append(dict(cutoff=cutoff, **stats, previous_wape_daily_total=previous_wape))
+    pd.DataFrame(rows).to_csv(root / "rolling/comparison_by_fold.csv", index=False)
 
 
 def gpu_status():
@@ -261,7 +332,7 @@ def supervisor(a):
     packages = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions()}
     identity = {"input_sha256": inputs, "source_sha256": code, "quick": a.quick,
                 "mcmc": [4, 1000, 1000, 1000], "seed": 7, "scope": "all_channels",
-                "target_accept": a.target_accept,
+                "target_accept": a.target_accept, "variant": a.variant,
                 "runtime": vars(runtime.options(a)), "packages": packages}
     signature = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     manifest_path = root / "run_manifest.json"
@@ -293,7 +364,7 @@ def supervisor(a):
             args = [sys.executable, "-u", "-m", "model.formal_run", "worker", "--out", str(root),
                     "--data-dir", str(a.data_dir), "--worker-cutoff", cutoff, "--worker-end", end,
                     "--device", a.device, "--precision", a.precision, "--work-dir", str(a.work_dir),
-                    "--target-accept", str(a.target_accept)]
+                    "--target-accept", str(a.target_accept), "--variant", a.variant]
             if a.quick:
                 args.append("--quick")
             publish(stage="启动拟合", cutoff=cutoff, test_end=end, completed_fits=i)
@@ -310,6 +381,10 @@ def supervisor(a):
             publish(completed_fits=i + 1, stage="本折完成")
         publish(stage="汇总两种回测并生成报告")
         collect(root)
+        if not a.quick:
+            from .formal_report import generate
+            publish(stage="生成含四折回测的正式报告")
+            generate(root, a.data_dir)
         publish(state="complete", stage="完成", report=str(root / "report.html"))
     except BaseException as exc:
         publish(state="failed", stage="停止并保留诊断", error=str(exc))
@@ -320,8 +395,9 @@ def supervisor(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=["run", "worker", "status", "watch"], nargs="?", default="run")
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("action", choices=["run", "worker", "status", "watch", "path", "check"], nargs="?", default="run")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--variant", choices=VARIANTS, default="combined")
     ap.add_argument("--target-accept", type=float, default=.97, help="NUTS 步长适配的目标接受概率")
     ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
     ap.add_argument("--worker-cutoff")
@@ -329,6 +405,10 @@ def main():
     ap.add_argument("--quick", action="store_true")
     runtime.add_arguments(ap)
     a = ap.parse_args()
+    a.out = (a.out or DEFAULT_OUT.with_name(f"rolling_optimization_{a.variant}")).resolve()
+    if a.action == "path":
+        print(a.out)
+        return
     if not 0 < a.target_accept < 1:
         ap.error("--target-accept 必须大于 0、小于 1")
     if a.action in ("status", "watch"):
@@ -339,7 +419,9 @@ def main():
             time.sleep(10)
     else:
         runtime.configure_environment(runtime.options(a))
-        if a.action == "worker":
+        if a.action == "check":
+            preflight(a)
+        elif a.action == "worker":
             worker(a)
         else:
             supervisor(a)

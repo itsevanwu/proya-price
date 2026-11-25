@@ -39,12 +39,17 @@ class Panel:
     live_spend: dict = field(default_factory=dict)  # expert -> (G,T) 达播渠道花费（计入达播活动成本）
     cfg: Config = field(repr=False, default=None)
     training_treatments: np.ndarray | None = field(repr=False, default=None)
+    price_depth_scale: np.ndarray | None = field(repr=False, default=None)
 
     def treatments(self, xd: dict | None = None):
         """生成 non-media treatments，(G,T,N) 和名称。xd：反事实时替换的变量（键同 self.x）。"""
         fc = self.cfg.feature
         x = {**self.x, **(xd or {})}
-        d = promo_math.derived(x["x_price"], x["x_order"], x["x_gift"],
+        price = x["x_price"]
+        if self.price_depth_scale is not None:
+            scale = self.price_depth_scale[:, None]
+            price = scale * np.tanh(price / scale)
+        d = promo_math.derived(price, x["x_order"], x["x_gift"],
                                pre_days=fc.pre_days, post_days=fc.post_days, decay=fc.lag_decay,
                                groups=self.groups, weights=self.weights,
                                use_sq=fc.use_squared_depth, use_cross=fc.use_cross,
@@ -54,6 +59,17 @@ class Panel:
         if self.training_treatments is not None and xd is None:
             values[:, :self.training_treatments.shape[1]] = self.training_treatments
         return values, names
+
+
+def price_depth_scales(depth):
+    """训练期间正直降力度的第 90 百分位。稀疏单元借用整体尺度。"""
+    positive = depth[depth > 0]
+    pooled = np.quantile(positive, .90) if positive.size else .01
+    scales = []
+    for row in depth:
+        values = row[row > 0]
+        scales.append(np.quantile(values, .90) if values.size >= 14 else pooled)
+    return np.maximum(scales, .01)
 
 
 def _grid(df: pd.DataFrame, units: list, dates, col: str) -> np.ndarray:
@@ -409,6 +425,13 @@ def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> 
             if groups[nm].any():
                 ctrl.append(np.tile(groups[nm], (G, 1)))
                 cn.append(nm)
+        if fc.event_stage_controls:
+            # 源表可同时包含平台阶段和重叠的店铺排期。同一天只计一次。
+            for field, name in [("start", "ev_stage_start"), ("end", "ev_stage_end")]:
+                flag = dates.isin(evs[field].dropna())
+                if flag.any() and not flag.all():
+                    ctrl.append(np.tile(flag.astype(float), (G, 1)))
+                    cn.append(name)
         # 平台爆发日：大促窗口内全店件数远高于前后中位数的日子，每天一个变量
         in_ev = np.zeros(T, bool)
         for _, r in evs.iterrows():
@@ -540,9 +563,12 @@ def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> 
         media[:, :n] = fitted.media
         normal[:, :n] = fitted.normal_mask
 
+    depth_scale = None
+    if fc.saturate_price_depth:
+        depth_scale = price_depth_scales(x["x_price"]) if fitted is None else fitted.price_depth_scale
     return Panel(units=units, dates=dates, money=money, ratios=ratios, base=base, x=x, act_unit=au,
                  ratios_mean=ratios_mean, base_mean=base_mean, pass_through=pass_through,
                  act_meta=meta, normal_mask=normal, groups=ucat, weights=weights,
                  controls=controls, control_names=cn, media=media, media_names=chans, sku_map=sku_map,
-                 live_vars=live_vars, live_spend=live_spend, cfg=cfg,
+                 live_vars=live_vars, live_spend=live_spend, cfg=cfg, price_depth_scale=depth_scale,
                  training_treatments=None if fitted is None else fitted.treatments()[0].copy())

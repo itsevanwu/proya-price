@@ -11,11 +11,9 @@ from . import runtime
 
 def build(root, data_dir):
     from .config import Config
-    from .formal_run import checkpoint_load, digest, status, write_json
+    from .formal_run import checkpoint_load, digest, write_json
 
     root = root.resolve()
-    if status(root)["state"] != "complete":
-        raise RuntimeError("正式回测完成后才能生成包含五张回测图的报告")
     manifest = json.loads((root / "run_manifest.json").read_text())
     if manifest["quick"]:
         raise RuntimeError("正式报告需要正式采样的结果")
@@ -82,37 +80,42 @@ def build(root, data_dir):
     return report.build(out, cfg, mmm=mmm, formal_backtest=root)
 
 
-def main():
+def generate(root, data_dir):
     import fcntl
-
-    from .formal_run import DEFAULT_OUT, now, status, write_json
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
-    parser.add_argument("--wait", action="store_true", help="等待当前训练队列结束后生成报告")
-    args = parser.parse_args()
-    root = args.run.resolve()
+    from .formal_run import now, write_json
     progress = root / "report_progress.json"
     with (root / "report.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            if args.wait:
-                write_json(progress, {"state": "waiting", "updated_at": now()})
-                while True:
-                    training = status(root)
-                    if training["state"] == "complete":
-                        break
-                    if training["state"] != "running" or training.get("observed_state") == "interrupted":
-                        raise RuntimeError(training.get("error") or f"训练状态为 {training['state']}")
-                    time.sleep(20)
             write_json(progress, {"state": "running", "updated_at": now()})
-            path = build(root, args.data_dir.resolve())
+            path = build(root, data_dir.resolve())
             write_json(progress, {"state": "complete", "report": path.name, "updated_at": now()})
-            print(path, flush=True)
+            return path
         except Exception as exc:
             write_json(progress, {"state": "failed", "error": str(exc), "updated_at": now()})
             raise
+
+
+def main():
+    from .formal_run import DEFAULT_OUT, status
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
+    parser.add_argument("--wait", action="store_true", help="等待正在运行的正式训练与报告完成")
+    args = parser.parse_args()
+    root = args.run.resolve()
+    training = status(root)
+    while args.wait and training["state"] == "running" and training.get("observed_state") != "interrupted":
+        time.sleep(10)
+        training = status(root)
+    if training["state"] != "complete":
+        raise RuntimeError(training.get("error") or f"正式队列状态 {training['state']}")
+    progress = root / "report_progress.json"
+    if args.wait and progress.exists() and json.loads(progress.read_text())["state"] == "complete":
+        print(root / "report.html")
+    else:
+        print(generate(root, args.data_dir))
 
 
 if __name__ == "__main__":

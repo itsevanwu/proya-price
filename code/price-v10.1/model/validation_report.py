@@ -75,6 +75,7 @@ def _comparison(root):
              "rolling_jan_aug": "滚动回测 1–8 月"}
     columns = {
         "days": "测试天数", "mape_daily_total": "每日总量误差 MAPE",
+        "wape_daily_total": "每日总量 WAPE", "naive_wape_daily_total": "近 28 天均值 WAPE",
         "wmape_unit_day": "单元日误差 WMAPE", "bias_total": "整体高估 / 低估",
         "coverage80_daily_total": "80% 区间覆盖率", "naive_mape_daily_total": "朴素预测误差",
         "r2_daily_total": "R²", "act_window_mape": "活动窗口误差", "act_window_coverage80": "活动区间覆盖率",
@@ -122,11 +123,27 @@ def add_backtest_section(doc, root):
             pd.read_csv(root / name / f"{filename}.csv", parse_dates=["date"])
             for filename in ("daily", "unit_daily")
         ]
+    manifest = json.loads((root / "run_manifest.json").read_text())
+    methods = {
+        "calibration": "趋势斜率衰减，并用训练期相似日校准销量水平。",
+        "response": "采用边际效应递减的直降项和已知大促排期的阶段首末日，趋势按末段斜率延伸。",
+        "combined": "采用边际效应递减的直降项和大促阶段首末日，趋势斜率衰减，并用训练期相似日校准。",
+    }
+    method = methods.get(manifest.get("variant"), "长期趋势延续训练期最后一段走势。")
     doc.add("<p class='note'>全部渠道。固定模型训练到 2025-12-31，连续预测 2026 年 1–9 月。"
             "滚动回测每两个月加入该段实际数据，再训练下一版。测试期采用历史实际优惠、赠品、排期和投放，"
-            "长期趋势延续训练期最后一段走势。悬停可查看当天实际、预测及偏差，拖动可放大日期范围。"
+            f"{method}悬停可查看当天实际、预测及偏差，拖动可放大日期范围。"
             "未归入建模单元的销量见各回测目录下的 coverage.csv。</p>")
     doc.add("<div class='card'>" + _comparison(root) + "</div>")
+    comparisons = root / "rolling/comparison_by_fold.csv"
+    if comparisons.exists():
+        cols = {"cutoff": "训练截止", "wape_daily_total": "本次 WAPE",
+                "previous_wape_daily_total": "上版 WAPE", "naive_wape_daily_total": "近 28 天均值 WAPE",
+                "bias_total": "总量偏差", "coverage80_daily_total": "80% 区间覆盖率"}
+        table = pd.read_csv(comparisons)[list(cols)].copy()
+        for col in list(cols)[1:]:
+            table[col] = table[col].map(lambda v: "—" if pd.isna(v) else f"{v:.1%}")
+        doc.add("<h3>滚动回测逐折对照</h3>" + table.rename(columns=cols).to_html(index=False))
     _model_index(doc, root)
     doc.add("<h3 id='fixed-jan-sep'>固定模型 V1 · 2026 年 1–9 月逐日预测</h3>"
             "<p class='note'>训练截至 2025-12-31 · 预测 2026-01-01 至 2026-09-30 · 273 天</p>")

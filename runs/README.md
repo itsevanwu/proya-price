@@ -1,4 +1,78 @@
-# 2024–2025 训练与 2026 回测运行记录
+# 滚动销量预测优化
+
+基准是 `main` 的 `ce14aa3`，优化分支是 `codex/optimize-rolling-forecast`。本轮使用相同的汇总输入、训练截止日、实际促销与投放口径。V1 同时生成固定 1–9 月和滚动 1–2 月预测，其余三折各自重训。正式配置为四链，每链 1000 步适配、1000 步预热、保留 1000 个样本。
+
+## 旧版误差从哪里来
+
+逐折 WAPE 以日总量为口径，等于每日总预测与实际之差的绝对值之和除以期间实际总量。
+
+- V1、V2 低估两个月总量约 43%、46%。V2 的第一天 3 月 1 日实际约 34.3 万件，预测约 7.4 万件。旧模型的爆发日控制项根据训练销量生成，每个变量仅对应一个历史日期。
+- V3 的 6 月 19、20 日合计贡献该折约 71% 的日总量绝对误差。19 日源力面霜实际约 4,291 件，预测约 1,490 万件，超额赠品率为零。直降平方项和同时命中的达播变量放大了折扣效应。
+- V4 的 62 天全部高估。盾护防晒与双抗面膜合计占该折单元日绝对误差约 70%。双抗面膜在 6 月 30 日和 7 月 1 日销量分别为 325、430 件，同一主品编码的平均成交金额从 203.74 降至 160.42 元，SKU 层价格低分位与零售价之比从 0.942 降到 0.460。冻结的常态基准约为 0.934，7 月 1 日产生了 0.474 的直降特征。复算 V4 检查点，间隔抽取每链 20 个后验样本，不加观测噪声，模型销量中位数从约 833 件跳到 14,137 件。汇总层能复现该跳变，其订单构成还需逐笔数据确认。
+
+## 三种运行方案
+
+| 方案 | 需求模型 | 样本外预测 |
+| --- | --- | --- |
+| `combined`（默认） | 递减的直降响应、可跨年复用的大促阶段首末日 | 相似日校准、衰减趋势 |
+| `calibration` | 上版需求模型 | 相似日校准、衰减趋势 |
+| `response` | 与 combined 相同 | 上版末段线性外推 |
+
+**直降响应。** 用 `s × tanh(直降力度 / s)` 替代原直降特征，关闭正直降平方项，前置、滞后和同品类交叉项也使用变换后的直降。尺度 s 取单元训练期正直降的第 90 百分位，少于 14 个正值时借用整体尺度，最低取 0.01。预测和反事实都使用训练时保存的尺度，财务核算仍使用原金额。大促阶段首末日从活动日历生成，同一天的多个排期标记一次，代替按训练销量识别的日期专属峰值。
+
+**相似日校准。** 为每个未来单元日从同一单元上市后的训练历史选最近的 14 个相似日期。距离考虑距截止日的时间、同季、同星期、大促类型及阶段、直降、订单优惠、赠品力度和达播。使用距离的指数权重。每个样本的对数销量中心等于相似日实际 `log1p(净件数)` 加权均值，加上模型对未来与这些相似日之间对数销量差的 50%。沿用模型的观测噪声，逐样本还原件数、汇总和计算区间。趋势斜率半衰期取 28 天。这些参数是首轮实验设置。本轮历史回测知晓当期优惠及投放，实际部署还需要相应的事前输入。
+
+**只替换预测方法的复算。** 对原四个检查点逐折读取全部 4,000 个后验样本，使用相同输入和随机种子 7，通过本地 CPU 执行预测。该结果验证了 calibration 的预测逻辑，combined 则需要 DSW 重新拟合需求参数。
+
+| 预测月份 | 原 WAPE | 校准复算 WAPE | 近 28 天均值 WAPE | 校准后 80% 区间覆盖率 |
+| --- | ---: | ---: | ---: | ---: |
+| 1–2 | 60.4% | 36.0% | 38.6% | 61.0% |
+| 3–4 | 49.9% | 45.0% | 61.7% | 68.9% |
+| 5–6 | 719.3% | 107.0% | 88.4% | 16.4% |
+| 7–8 | 2,481.0% | 331.4% | 347.8% | 0.0% |
+
+## 在 DSW A10 手动运行
+
+在既有仓库更新分支，复用上一次的 `/mnt/workspace/price-venv/bin/python`。如需另一解释器，可以设置 `PYTHON_BIN`。
+
+```bash
+cd /mnt/workspace/proya-price
+git fetch origin
+git switch codex/optimize-rolling-forecast
+git pull --ff-only origin codex/optimize-rolling-forecast
+cd code/price-v10.1
+bash run_formal.sh check && bash run_formal.sh start
+bash run_formal.sh watch
+```
+
+若 DSW 无法访问 GitHub，可将随本次交付的增量 Git bundle 上传到 `/mnt/workspace/rolling-optimization.bundle`。在已有 `ce14aa3` 的服务器仓库执行以下命令，再进入 `code/price-v10.1` 执行上面的检查和训练命令。
+
+```bash
+cd /mnt/workspace/proya-price
+git bundle verify /mnt/workspace/rolling-optimization.bundle
+git fetch /mnt/workspace/rolling-optimization.bundle refs/heads/codex/optimize-rolling-forecast
+git switch -c codex/optimize-rolling-forecast FETCH_HEAD
+```
+
+`check` 在 CUDA 上用四折真实输入构造模型、抽取两个先验样本并验证预测形状和有限性。约 10 秒刷新一次进度，`Ctrl+C` 退出监看，训练在后台继续。如果使用新环境，先按 [A10 环境说明](../code/price-v10.1/model/README.md) 安装 requirements-cuda.txt。
+
+默认写入 `runs/rolling_optimization_combined/`。各版恢复分片和训练日志在 `models/<训练截止日>/`。队列结束时自动生成 `report.html`，包含正式诊断、五张逐日曲线和四折指标对照。`rolling/comparison_by_fold.csv` 记录模型、旧版和近 28 天均值的误差、总量偏差及区间覆盖率。旧版对照取仓库中的正式结果，日期或实际日总量不匹配时该列留空。
+
+两个对照实验按需在同一块 A10 上依次运行，使用各自的目录。运行和查询时都指定对应方案。
+
+```bash
+bash run_formal.sh start --variant calibration
+bash run_formal.sh watch --variant calibration
+# 该队列完成后可运行另一组
+bash run_formal.sh start --variant response
+bash run_formal.sh watch --variant response
+```
+
+评价时逐折检查 WAPE、总量偏差、80% 区间覆盖率，并对比 3 月 1 日、5 月 21 日的低估以及 6 月 19–20 日、7 月 29 日的高估。当前四折已经参与问题发现。新版本的独立验证应使用以后尚未参与设计的时段。
+
+## 前一轮运行记录
+
+以下记录对应旧正式分支和其归档目录。
 
 专用分支：`codex/formal-2024-2025-backtest-2026`。DSW 和本机使用同一分支，代码、命令、进度快照、模型恢复分片、预测 CSV 和离线 HTML 都在此分支归档。
 

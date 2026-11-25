@@ -37,6 +37,27 @@ class ForecastBoundaryTests(unittest.TestCase):
         np.testing.assert_array_equal(result[:, :5], mu)
         np.testing.assert_array_equal(result[:, 5:], [[8., 10.], [-1., -2.]])
 
+    def test_damped_trend_preserves_prefix_and_first_slope(self):
+        mu = np.array([[1., 2., 3.]])
+        result = linear_trend(mu, [0, 2], 3, half_life=1)
+        np.testing.assert_array_equal(result, [[1., 2., 3., 4., 4.5, 4.75]])
+
+    def test_historical_reference_uses_only_post_launch_training_dates(self):
+        from types import SimpleNamespace
+        from model.forecast_reference import historical_reference
+        dates = pd.date_range("2026-01-01", periods=6)
+        train = SimpleNamespace(units=["A"], dates=dates[:4], live_vars=[],
+                                money={"units": np.array([[0., 0., 9., 0.]]),
+                                       "units_gross": np.array([[0., 0., 10., 0.]])})
+        panel = SimpleNamespace(units=["A"], dates=dates, control_names=[],
+                                x={k: np.zeros((1, 6)) for k in ("x_price", "x_order", "x_gift")})
+        ref = historical_reference(train, panel, 14)
+        self.assertTrue(np.all(ref.indices[ref.weights > 0] >= 2))
+        self.assertTrue(np.all(ref.indices < 4))
+        np.testing.assert_allclose(ref.weights.sum(axis=-1), 1.)
+        latent = np.array([[[0., 0., 2., 2., 3., 4.]]])
+        np.testing.assert_allclose(ref.apply(latent, 4)[0], ref.log_units + [[.5, 1.]])
+
     def test_monthly_intervals_aggregate_joint_draws_first(self):
         # 两天互相抵消：月度样本总量恒定，不能把逐日分位数相加。
         draws = np.array([[[0., 100.]], [[100., 0.]]])
@@ -79,6 +100,10 @@ class ForecastBoundaryTests(unittest.TestCase):
                         frame.to_csv(out / f"first_{name}.csv", index=False)
                     (out / "first_activity.csv").write_text("\n")
             collect(root)
+            comparisons = pd.read_csv(root / "rolling/comparison_by_fold.csv")
+            self.assertEqual(len(comparisons), 4)
+            self.assertTrue(comparisons.previous_wape_daily_total.isna().all())
+            np.testing.assert_allclose(comparisons.wape_daily_total, .1)
             self.assertEqual(len(pd.read_csv(root / "rolling/daily.csv")), 243)
             report = (root / "report.html").read_text()
             self.assertIn("固定模型", report)
@@ -98,6 +123,8 @@ class ForecastBoundaryTests(unittest.TestCase):
     def test_frozen_features_ignore_future_target_and_preserve_prefix(self):
         from model import features, io_loaders, preprocess, synth
         cfg = Config()
+        from model.formal_run import configure_variant
+        configure_variant(cfg, "combined")
         cfg.scope.start, cfg.scope.end = "2025-01-01", "2025-04-30"
         cfg.scope.model_channels = None
         raw = synth.generate(cfg, orders_scale=.03)["tables"]
@@ -112,6 +139,11 @@ class ForecastBoundaryTests(unittest.TestCase):
         changed["sku_day"].loc[changed["sku_day"].date.gt(train_cfg.scope.end), "units"] *= 1000
         b = features.build(changed, tables, cfg, fitted=train)
         np.testing.assert_array_equal(a.treatments()[0], b.treatments()[0])
+        np.testing.assert_array_equal(train.price_depth_scale, a.price_depth_scale)
+        price = a.treatments()[0][:, :, a.treatments()[1].index("x_price")]
+        np.testing.assert_array_less(np.abs(price), a.price_depth_scale[:, None] + np.zeros_like(price) + 1e-10)
+        self.assertNotIn("x_price_sq", a.treatments()[1])
+        self.assertFalse(any(k.startswith("pk_") for k in a.control_names))
         np.testing.assert_array_equal(a.controls, b.controls)
         np.testing.assert_array_equal(a.weights, b.weights)
         np.testing.assert_array_equal(a.treatments()[0][:, :len(train.dates)], train.treatments()[0])
