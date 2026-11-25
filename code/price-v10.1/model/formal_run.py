@@ -137,6 +137,34 @@ def preflight(a):
         print(f"{cutoff} 校验通过，单元 {y.shape[1]} 个，预测 {y.shape[2]} 天", flush=True)
 
 
+def sampling_reporter(emit):
+    """限频写盘，阶段切换、首步与末步立即发布。draw 以当前批次每条链计。"""
+    last_phase = None
+    last_write = 0.0
+    phases = {"adaptation": "适配", "burnin": "预热", "keep": "保留样本", "reconstruction": "后验重建"}
+
+    def report(event):
+        nonlocal last_phase, last_write
+        phase = event.stage.value
+        key = (event.chain_batch, phase)
+        stamp = time.monotonic()
+        if phase == "reconstruction":
+            done, total = event.reconstruction_batch, event.n_reconstruction_batches
+        else:
+            done, total = event.draw, event.n_draws
+        if key == last_phase and done not in (1, total) and stamp - last_write < 5:
+            return
+        last_phase, last_write = key, stamp
+        progress = dict(phase=phases[phase], chain_batch=event.chain_batch + 1,
+                        chain_batches=event.n_chain_batches, draw=event.draw, total_draws=event.n_draws,
+                        percent=round(100 * event.draw / event.n_draws, 2))
+        if phase == "reconstruction":
+            progress.update(reconstructed=done, reconstruction_batches=total)
+        emit(progress)
+
+    return report
+
+
 def worker(a):
     import numpy as np
     import pandas as pd
@@ -144,9 +172,17 @@ def worker(a):
     from .config import Config, apply_spec
     folder = a.out / "models" / a.worker_cutoff
     folder.mkdir(parents=True, exist_ok=True)
-    def stage(name):
-        print(f"[{now()}] {a.worker_cutoff} {name}", flush=True)
-        write_json(folder / "stage.json", {"cutoff": a.worker_cutoff, "stage": name, "updated_at": now()})
+    def stage(name, sampling=None):
+        snapshot = {"cutoff": a.worker_cutoff, "stage": name, "worker_pid": os.getpid(), "updated_at": now()}
+        detail = ""
+        if sampling:
+            snapshot["sampling"] = sampling
+            detail = (f" {sampling['phase']} · 链批 {sampling['chain_batch']}/{sampling['chain_batches']}"
+                      f" · 每链 {sampling['draw']}/{sampling['total_draws']} 步 ({sampling['percent']}%)")
+            if "reconstructed" in sampling:
+                detail += f" · 重建 {sampling['reconstructed']}/{sampling['reconstruction_batches']} 批"
+        print(f"[{snapshot['updated_at']}] {a.worker_cutoff} {name}{detail}", flush=True)
+        write_json(folder / "stage.json", snapshot)
     stage("读取输入")
     cfg = apply_spec(Config(), "v10")
     configure_variant(cfg, a.variant)
@@ -164,7 +200,9 @@ def worker(a):
         training = features.build(pre, tables, cfg)
         training.sku_map.to_csv(folder / "training_sku_map.csv", index=False)
         stage("MCMC 采样")
-        mmm, _ = model.fit(training, cfg, quick=a.quick, target_accept=a.target_accept)
+        callback = sampling_reporter(lambda progress: stage("MCMC 采样", progress))
+        mmm, _ = model.fit(training, cfg, quick=a.quick, target_accept=a.target_accept,
+                           progress_callback=callback)
         stage("保存模型恢复文件")
         checkpoint_save(folder, mmm, training, cfg)
     stage("预测公式对账")
@@ -345,8 +383,7 @@ def supervisor(a):
                                    "folds": FOLDS, "created_at": now()})
     start = time.time()
     progress = {"state": "running", "pid": os.getpid(), "host": socket.gethostname(), "branch": BRANCH, "started_at": now(),
-                "total_fits": 4, "completed_fits": 0, "target_accept": a.target_accept,
-                "mcmc_steps": "见 Meridian 日志；不推算采样百分比"}
+                "total_fits": 4, "completed_fits": 0, "target_accept": a.target_accept, "sampling": None}
     def publish(**values):
         progress.update(values, updated_at=now(), elapsed_seconds=round(time.time() - start), gpu=gpu_status())
         write_json(root / "progress.json", progress)
@@ -364,21 +401,25 @@ def supervisor(a):
             args = [sys.executable, "-u", "-m", "model.formal_run", "worker", "--out", str(root),
                     "--data-dir", str(a.data_dir), "--worker-cutoff", cutoff, "--worker-end", end,
                     "--device", a.device, "--precision", a.precision, "--work-dir", str(a.work_dir),
-                    "--target-accept", str(a.target_accept), "--variant", a.variant]
+                    "--target-accept", str(a.target_accept), "--variant", a.variant,
+                    "--chain-batch", str(a.chain_batch)]
             if a.quick:
                 args.append("--quick")
-            publish(stage="启动拟合", cutoff=cutoff, test_end=end, completed_fits=i)
+            publish(stage="启动拟合", cutoff=cutoff, test_end=end, completed_fits=i, sampling=None)
             with log.open("a") as f:
                 process = subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT)
                 while process.poll() is None:
                     stage_path = folder / "stage.json"
-                    step = json.loads(stage_path.read_text()).get("stage") if stage_path.exists() else "启动拟合"
+                    snapshot = json.loads(stage_path.read_text()) if stage_path.exists() else {}
+                    if snapshot.get("worker_pid") != process.pid:
+                        snapshot = {}
                     tail = log.read_text(errors="replace").splitlines()[-4:]
-                    publish(stage=step, worker_pid=process.pid, recent_log=tail)
+                    publish(stage=snapshot.get("stage", "启动拟合"), sampling=snapshot.get("sampling"),
+                            worker_pid=process.pid, recent_log=tail)
                     time.sleep(10)
             if process.returncode:
                 raise RuntimeError(f"训练截止 {cutoff} 的任务退出 {process.returncode}；详见 {log}")
-            publish(completed_fits=i + 1, stage="本折完成")
+            publish(completed_fits=i + 1, stage="本折完成", sampling=None)
         publish(stage="汇总两种回测并生成报告")
         collect(root)
         if not a.quick:

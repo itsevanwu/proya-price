@@ -130,7 +130,7 @@ def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | N
 
 
 def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None = None, *,
-        target_accept: float | None = None):
+        target_accept: float | None = None, progress_callback=None):
     from meridian.model import model
     treat, names = P.treatments()
     data = build_input_data(P, treat, names, cfg)
@@ -147,6 +147,8 @@ def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None =
 
         # Meridian passes this mapping as a JAX static argument. TFP copies it before adapting.
         kw["dual_averaging_kwargs"] = immutabledict(target_accept_prob=target_accept)
+    if progress_callback is not None:
+        kw["progress_callback"] = progress_callback
     mmm.sample_posterior(**kw, seed=mc.seed, reconstruction_batch_size=rt.reconstruction_batch)
     return mmm, names
 

@@ -56,6 +56,8 @@ git switch -c codex/optimize-rolling-forecast FETCH_HEAD
 
 `check` 在 CUDA 上用四折真实输入构造模型、抽取两个先验样本并验证预测形状和有限性。约 10 秒刷新一次进度，`Ctrl+C` 退出监看，训练在后台继续。如果使用新环境，先按 [A10 环境说明](../code/price-v10.1/model/README.md) 安装 requirements-cuda.txt。
 
+`watch` 和 `status` 的 `sampling` 字段读取 Meridian 的实际采样回调。`phase` 显示适配、预热、保留样本或后验重建。`draw / total_draws` 和 `percent` 是当前链批中每条链累计完成的步数及百分比。默认四条链并行，每条链共 3,000 步。首次 JAX 编译时计数从 0 开始，重建阶段单独显示批数。采样中约每 5 秒写入阶段文件，监控约每 10 秒刷新。回调会在采样期间额外保留适配步的潜变量缓冲。若需降低显存峰值，可以使用 `--chain-batch 2` 分批运行四条链。
+
 默认写入 `runs/rolling_optimization_combined/`。各版恢复分片和训练日志在 `models/<训练截止日>/`。队列结束时自动生成 `report.html`，包含正式诊断、五张逐日曲线和四折指标对照。`rolling/comparison_by_fold.csv` 记录模型、旧版和近 28 天均值的误差、总量偏差及区间覆盖率。旧版对照取仓库中的正式结果，日期或实际日总量不匹配时该列留空。
 
 两个对照实验按需在同一块 A10 上依次运行，使用各自的目录。运行和查询时都指定对应方案。

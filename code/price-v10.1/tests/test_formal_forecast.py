@@ -16,6 +16,34 @@ from model.formal_run import checkpoint_load, checkpoint_save
 
 
 class ForecastBoundaryTests(unittest.TestCase):
+    def test_sampling_progress_uses_reported_draws_and_separates_reconstruction(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from model.formal_run import sampling_reporter
+
+        snapshots = []
+        report = sampling_reporter(snapshots.append)
+        def event(phase, draw, batch=0, reconstructed=0):
+            return SimpleNamespace(stage=SimpleNamespace(value=phase), draw=draw, n_draws=3000,
+                                   chain_batch=batch, n_chain_batches=2, reconstruction_batch=reconstructed,
+                                   n_reconstruction_batches=5)
+
+        with patch("model.formal_run.time.monotonic", return_value=10.0):
+            report(event("adaptation", 0))
+            report(event("adaptation", 1))
+            report(event("adaptation", 2))  # 同阶段只过了一步，等待下次落盘。
+            self.assertEqual([s["draw"] for s in snapshots], [0, 1])
+            report(event("burnin", 1001))
+            report(event("keep", 2001))
+            report(event("keep", 3000))
+            self.assertEqual(snapshots[-1]["percent"], 100.0)
+            report(event("adaptation", 0, batch=1))
+            self.assertEqual((snapshots[-1]["chain_batch"], snapshots[-1]["percent"]), (2, 0.0))
+            report(event("reconstruction", 3000, batch=1, reconstructed=1))
+            report(event("reconstruction", 3000, batch=1, reconstructed=5))
+        self.assertEqual(snapshots[-1]["phase"], "后验重建")
+        self.assertEqual(snapshots[-1]["reconstructed"], 5)
+
     def test_calendar_month_windows_have_exact_coverage(self):
         cutoffs = ["2025-12-31", "2026-02-28", "2026-04-30", "2026-06-30"]
         dates = []
