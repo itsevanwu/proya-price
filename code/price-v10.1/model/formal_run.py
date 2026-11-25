@@ -105,6 +105,7 @@ def checkpoint_load(folder):
 def preflight(a):
     """用四个真实日期窗口检查模型和预测路径，只抽先验样本。"""
     import numpy as np
+    from meridian.model.model import Meridian
     from . import agg, features, forecasting, model, preprocess
     from .config import Config, apply_spec
     from .forecast_reference import historical_reference
@@ -113,8 +114,6 @@ def preflight(a):
     configure_variant(cfg, a.variant)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
-    from meridian.model.model import Meridian
-
     cfg.source.data_dir = str(a.data_dir)
     tables = agg.load_tables(cfg, start="2024-01-01", end=FOLDS[0][1], all_channels=True)
     for cutoff, end in FOLDS:
