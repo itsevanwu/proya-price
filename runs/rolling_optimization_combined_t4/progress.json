@@ -1,0 +1,25 @@
+{
+  "state": "complete",
+  "pid": 14772,
+  "host": "dsw-2380797-589c968f79-22csf",
+  "branch": "codex/optimize-rolling-forecast",
+  "started_at": "2026-11-25T03:57:28.155312+00:00",
+  "total_fits": 4,
+  "completed_fits": 4,
+  "target_accept": 0.97,
+  "sampling": null,
+  "stage": "完成",
+  "cutoff": "2026-06-30",
+  "test_end": "2026-08-31",
+  "updated_at": "2026-11-25T04:57:39.050564+00:00",
+  "elapsed_seconds": 3611,
+  "gpu": "0, 12063, 15360",
+  "worker_pid": 167417,
+  "recent_log": [
+    "预测样本 3896/4000",
+    "预测样本 4000/4000",
+    "[2026-11-25T04:54:49.708886+00:00] 2026-06-30 活动窗口评分",
+    "[2026-11-25T04:54:58.177523+00:00] 2026-06-30 本次拟合与预测完成"
+  ],
+  "report": "/mnt/workspace/proya-price/runs/rolling_optimization_combined_t4/report.html"
+}
