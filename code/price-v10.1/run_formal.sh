@@ -14,8 +14,8 @@ case "$action" in
       --work-dir /mnt/workspace/price-runtime "$@" >> "$root/supervisor.log" 2>&1 < /dev/null &
     printf '启动进程 PID=%s\n监控：bash run_formal.sh watch --out %q\n' "$!" "$root"
     ;;
-  check)
-    exec "$python_bin" -u -m model.formal_run check --device cuda --precision float32 \
+  check|check-sampling)
+    exec "$python_bin" -u -m model.formal_run "$action" --device cuda --precision float32 \
       --work-dir /mnt/workspace/price-runtime "$@"
     ;;
   report)
@@ -28,5 +28,5 @@ case "$action" in
     exec "$python_bin" -u -m model.formal_run run --device cuda --precision float32 \
       --work-dir /mnt/workspace/price-runtime "$@"
     ;;
-  *) printf '用法：bash run_formal.sh [check|start|status|watch|report|foreground]\n' >&2; exit 2 ;;
+  *) printf '用法：bash run_formal.sh [check|check-sampling|start|status|watch|report|foreground]\n' >&2; exit 2 ;;
 esac

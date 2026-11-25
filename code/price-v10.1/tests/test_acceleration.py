@@ -1,8 +1,10 @@
 import copy
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -11,11 +13,16 @@ from model import promo_math
 from model.config import Config
 from model.features import _roll
 from model.posterior import allocate_draws
-from model.runtime import chain_batches
+from model.runtime import RuntimeConfig, chain_batches, configure_environment
 from model.table_cache import read_csv_files
 
 
 class ResourceAndFeatureTests(unittest.TestCase):
+    def test_cuda_is_primary_and_cpu_receives_sampling_callbacks(self):
+        with patch.dict(os.environ, clear=True):
+            configure_environment(RuntimeConfig(device="cuda"))
+            self.assertEqual(os.environ["JAX_PLATFORMS"].split(","), ["cuda", "cpu"])
+
     def test_chains_are_batched_without_dropping_samples(self):
         self.assertEqual(chain_batches(4, 4), 4)
         self.assertEqual(chain_batches(9, 4), [4, 4, 1])

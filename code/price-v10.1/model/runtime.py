@@ -72,7 +72,8 @@ def configure_environment(r):
     if r.device == "cpu":
         os.environ["JAX_PLATFORMS"] = "cpu"
     elif r.device == "cuda":
-        os.environ["JAX_PLATFORMS"] = "cuda"  # 无 CUDA 时立即失败，禁止静默退回 CPU。
+        # 首个后端负责计算，Meridian 的采样进度回调需要 CPU 设备接收步数。
+        os.environ["JAX_PLATFORMS"] = "cuda,cpu"
     os.environ["XLA_PYTHON_CLIENT_MEM_FRACTION"] = str(r.gpu_memory_fraction)
     os.environ.setdefault("JAX_COMPILATION_CACHE_DIR", str(Path(r.work_dir).resolve() / "jax_cache"))
     os.environ.setdefault("JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS", "1")

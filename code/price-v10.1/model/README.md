@@ -9,7 +9,7 @@
 ### 2024–2025 正式训练与 2026 固定 / 双月滚动回测
 
 本分支先用 `bash run_formal.sh check` 检查四折输入与 A10。优化队列使用 `bash run_formal.sh start`，用 `status` 查看当前进度、`watch` 持续刷新。
-完整命令、口径、恢复方式及产物说明见 [运行记录](../../../runs/README.md)。
+T4 用 `bash run_formal.sh check-sampling --chain-batch 2` 验证两批真实采样进度，正式启动也传入 `--chain-batch 2`。完整命令、口径、恢复方式及产物说明见 [运行记录](../../../runs/README.md)。
 优化队列按训练截止日拟合映射、折扣响应及校准参照，默认使用衰减趋势和训练期相似日。固定回测为 2026 年 1–9 月，滚动回测为 1–2、3–4、5–6、7–8 月。
 
 ### A10 服务器（8 vCPU / 30 GiB RAM / 22.5 GiB VRAM）

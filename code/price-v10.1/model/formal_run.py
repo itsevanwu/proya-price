@@ -103,9 +103,8 @@ def checkpoint_load(folder):
 
 
 def preflight(a):
-    """用四个真实日期窗口检查模型和预测路径，只抽先验样本。"""
+    """用首折训练数据检查采样，或用四个真实窗口检查先验预测。"""
     import numpy as np
-    from meridian.model.model import Meridian
     from . import agg, features, forecasting, model, preprocess
     from .config import Config, apply_spec
     from .forecast_reference import historical_reference
@@ -114,11 +113,16 @@ def preflight(a):
     configure_variant(cfg, a.variant)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
+    from meridian.model.model import Meridian
+
     cfg.source.data_dir = str(a.data_dir)
     tables = agg.load_tables(cfg, start="2024-01-01", end=FOLDS[0][1], all_channels=True)
     for cutoff, end in FOLDS:
         cfg.scope.end = cutoff
         panel = features.build(preprocess.build(tables, cfg), tables, cfg)
+        if a.action == "check-sampling":
+            check_sampling(panel, cfg, a.target_accept)
+            return
         values, names = panel.treatments()
         mmm = Meridian(input_data=model.build_input_data(panel, values, names, cfg),
                        model_spec=model.build_spec(panel, names, cfg))
@@ -163,6 +167,36 @@ def sampling_reporter(emit):
         emit(progress)
 
     return report
+
+
+def check_sampling(panel, cfg, target_accept):
+    """验证每批链的逐步回调和最终后验维度。短样本只在内存中使用。"""
+    from dataclasses import replace
+    from math import ceil
+    from .model import fit
+
+    mc = replace(cfg.model, n_adapt=20, n_burnin=5, n_keep=5)
+    total_steps = mc.n_adapt + mc.n_burnin + mc.n_keep
+    batch_count = ceil(mc.n_chains / cfg.runtime.chain_batch)
+    observed = set()
+
+    def log_progress(progress):
+        batch, draw = progress["chain_batch"], progress["draw"]
+        if progress["phase"] != "后验重建":
+            observed.add((batch, draw))
+        print(f"链批 {batch}/{progress['chain_batches']} · {progress['phase']} · "
+              f"每链 {draw}/{progress['total_draws']} 步 ({progress['percent']}%)", flush=True)
+
+    mmm, _ = fit(panel, replace(cfg, model=mc), target_accept=target_accept,
+                 progress_callback=sampling_reporter(log_progress))
+    for batch in range(1, batch_count + 1):
+        # Meridian 在批次结束时也会报告末步，首步单独证明逐步回调实际执行。
+        if (batch, 1) not in observed or (batch, total_steps) not in observed:
+            raise RuntimeError(f"链批 {batch}/{batch_count} 缺少首步或末步的采样进度")
+    sizes = mmm.inference_data.posterior.sizes
+    if (sizes["chain"], sizes["draw"]) != (mc.n_chains, mc.n_keep):
+        raise RuntimeError(f"短采样后验维度异常：{dict(sizes)}")
+    print(f"短采样验证通过：{mc.n_chains} 条链，{batch_count} 批，每链保留 {mc.n_keep} 个样本", flush=True)
 
 
 def worker(a):
@@ -436,7 +470,8 @@ def supervisor(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=["run", "worker", "status", "watch", "path", "check"], nargs="?", default="run")
+    ap.add_argument("action", choices=["run", "worker", "status", "watch", "path", "check", "check-sampling"],
+                    nargs="?", default="run")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--variant", choices=VARIANTS, default="combined")
     ap.add_argument("--target-accept", type=float, default=.97, help="NUTS 步长适配的目标接受概率")
@@ -460,7 +495,7 @@ def main():
             time.sleep(10)
     else:
         runtime.configure_environment(runtime.options(a))
-        if a.action == "check":
+        if a.action in ("check", "check-sampling"):
             preflight(a)
         elif a.action == "worker":
             worker(a)

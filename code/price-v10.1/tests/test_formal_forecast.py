@@ -12,7 +12,7 @@ import pandas as pd
 from model.backtest import window_end
 from model.config import Config
 from model.forecasting import frozen_mapping, linear_trend, summarize
-from model.formal_run import checkpoint_load, checkpoint_save
+from model.formal_run import check_sampling, checkpoint_load, checkpoint_save
 
 
 class ForecastBoundaryTests(unittest.TestCase):
@@ -192,6 +192,13 @@ class ForecastIntegrationTests(unittest.TestCase):
         cls.cfg.runtime.precision = "float64"
         cls.cfg.runtime.draw_batch = 3
         cls.mmm, cls.train = fixture(cls.cfg, draws=5)
+
+    def test_short_sampling_receives_steps_from_both_batches(self):
+        cfg = copy.deepcopy(self.cfg)
+        cfg.runtime.chain_batch = 2
+        check_sampling(self.train, cfg, target_accept=.97)
+        self.assertEqual((cfg.model.n_chains, cfg.model.n_adapt, cfg.model.n_burnin, cfg.model.n_keep),
+                         (4, 1000, 1000, 1000))
 
     def test_gift_pooling_changes_only_the_gift_geo_prior(self):
         from model.model import build_spec

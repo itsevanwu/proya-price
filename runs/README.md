@@ -31,6 +31,28 @@
 | 5–6 | 719.3% | 107.0% | 88.4% | 16.4% |
 | 7–8 | 2,481.0% | 331.4% | 347.8% | 0.0% |
 
+## 在 DSW T4 手动运行
+
+使用已有的 DSW 虚拟环境和仓库。在 Terminal 更新优化分支后，先用 V1 的真实训练数据验证 GPU 采样及进度回调。
+
+```bash
+cd /mnt/workspace/proya-price
+git fetch origin
+git switch codex/optimize-rolling-forecast
+git pull --ff-only origin codex/optimize-rolling-forecast
+cd code/price-v10.1
+bash run_formal.sh check-sampling --chain-batch 2
+```
+
+短验证使用四条链，每批两条，每链 20 步适配、5 步预热、保留 5 步。看到两批分别到达 `30/30`，且最后打印「短采样验证通过」，说明逐步回调和四链后验都已验证。短样本只在内存中使用。
+
+```bash
+bash run_formal.sh start --chain-batch 2 --out ../../runs/rolling_optimization_combined_t4
+bash run_formal.sh watch --out ../../runs/rolling_optimization_combined_t4
+```
+
+正式训练仍是每链 1000 步适配、1000 步预热、保留 1000 步。监控中的百分比指当前链批，每折会依次显示 `1/2`、`2/2`。按 `Ctrl+C` 可以退出监控，后台训练继续。
+
 ## 在 DSW A10 手动运行
 
 在既有仓库更新分支，复用上一次的 `/mnt/workspace/price-venv/bin/python`。如需另一解释器，可以设置 `PYTHON_BIN`。
