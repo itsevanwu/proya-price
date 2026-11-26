@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183f52">
+  <title>ROE 经营总览 · PROYA 经营利润多智能体实时系统</title>
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="company-overview.css">
+</head>
+<body data-page="home">
+  <div id="portalNavMount"></div>
+  <main class="page-main exec-main">
+    <header class="exec-header">
+      <p class="exec-eyebrow">公司经营总览</p>
+      <h1>公司回报与营销经营</h1>
+      <p class="exec-lede">从公司利润目标，追到产品、活动与玩法的经营取舍。</p>
+      <span class="exec-demo">经营框架</span>
+    </header>
+
+    <section class="exec-roe" aria-label="ROE 等于销售净利率乘总资产周转率乘权益乘数">
+      <div class="exec-roe-equation">
+        <div class="exec-roe-root"><strong>ROE</strong><span>净资产收益率</span></div>
+        <span class="exec-op" aria-hidden="true">＝</span>
+        <button class="roe-factor exec-factor is-active" type="button" id="roe-factor-profit" data-roe-factor="profit" aria-expanded="true" aria-controls="roe-panel-profit"><span>盈利能力</span><strong>销售净利率</strong><small>利润与活动贡献 <i aria-hidden="true">⌄</i></small></button>
+        <span class="exec-op" aria-hidden="true">×</span>
+        <button class="roe-factor exec-factor" type="button" id="roe-factor-assets" data-roe-factor="assets" aria-expanded="false" aria-controls="roe-panel-assets"><span>资产效率</span><strong>总资产周转率</strong><small>资产与存货周转 <i aria-hidden="true">⌄</i></small></button>
+        <span class="exec-op" aria-hidden="true">×</span>
+        <button class="roe-factor exec-factor" type="button" id="roe-factor-equity" data-roe-factor="equity" aria-expanded="false" aria-controls="roe-panel-equity"><span>资本结构</span><strong>权益乘数</strong><small>资本结构 <i aria-hidden="true">⌄</i></small></button>
+      </div>
+    </section>
+
+    <section class="roe-expansion chain-assets" id="roe-panel-assets" aria-labelledby="exec-assets-title" hidden>
+      <div class="asset-connector"><span>资产效率 · 从资产投入追到存货占用</span></div>
+      <div class="asset-overview">
+        <header class="asset-heading"><span class="chain-kicker">资产回报的经营拆解</span><h2 id="exec-assets-title">资产投入，带来多少营业收入</h2></header>
+        <div class="asset-overview-equation" role="group" aria-label="总资产周转率等于营业收入除以平均总资产">
+          <strong>总资产周转率</strong><span class="asset-equals" aria-hidden="true">＝</span>
+          <div class="asset-fraction"><span class="asset-numerator">营业收入</span><span class="asset-denominator">平均总资产</span></div>
+        </div>
+      </div>
+
+      <div class="asset-decomposition-label"><span>总资产周转率</span><b aria-hidden="true">＝</b></div>
+      <div class="asset-factor-chain" role="group" aria-label="总资产周转率等于收入与销售成本的比值乘以存货周转率乘以存货占总资产比重">
+        <article class="asset-factor-card">
+          <h3>收入与销售成本的比值</h3>
+          <div class="asset-fraction" aria-label="营业收入除以销售成本"><span class="asset-numerator">营业收入</span><span class="asset-denominator">销售成本</span></div>
+          <p>与毛利率联动</p><small>等于 1 ÷（1－毛利率）</small>
+        </article>
+        <span class="asset-multiply" aria-hidden="true">×</span>
+        <article class="asset-factor-card asset-factor-inventory">
+          <h3>存货周转率</h3>
+          <div class="asset-fraction" aria-label="销售成本除以平均存货"><span class="asset-numerator">销售成本</span><span class="asset-denominator">平均存货</span></div>
+          <p>销售成本相对于存货占用</p><small>向下查看成本与存货</small>
+        </article>
+        <span class="asset-multiply" aria-hidden="true">×</span>
+        <article class="asset-factor-card">
+          <h3>存货占总资产比重</h3>
+          <div class="asset-fraction" aria-label="平均存货除以平均总资产"><span class="asset-numerator">平均存货</span><span class="asset-denominator">平均总资产</span></div>
+          <p>资产中有多少用于存货</p><small>结合存货周转一同判断</small>
+        </article>
+      </div>
+      <p class="asset-basis">同一期间、同一合并范围；存货与总资产采用平均账面金额。三项共同构成恒等关系，并非各项独立越高越好。</p>
+
+      <details class="asset-inventory-detail" id="asset-inventory-detail" open>
+        <summary><span><small>继续拆解存货周转</small><strong>销售成本与存货占用</strong></span><i aria-hidden="true">⌄</i></summary>
+        <div class="asset-inventory-content">
+          <div class="asset-inventory-equation" role="group" aria-label="存货周转率的分子为已售主品成本加渠道履约成本加营销活动商品成本，分母为平均存货">
+            <strong class="asset-inventory-name">存货周转率</strong><span class="asset-equals" aria-hidden="true">＝</span>
+            <div class="asset-fraction asset-cost-fraction">
+              <div class="asset-numerator">
+                <span class="asset-cost-label">销售成本</span>
+                <div class="asset-cost-sum"><strong>已售主品成本</strong><span aria-hidden="true">＋</span><strong>渠道履约成本</strong><span aria-hidden="true">＋</span><strong>营销活动商品成本</strong></div>
+              </div>
+              <div class="asset-denominator"><strong>平均存货</strong><small>同期间的平均账面金额</small></div>
+            </div>
+          </div>
+          <p class="asset-cost-basis">三项成本互不重复，仅包括已计入销售成本的部分。</p>
+          <div class="asset-play-connection">
+            <span class="chain-kicker">连接到玩法</span>
+            <p><span>价格、折扣 → 营业收入</span><span>主品、赠品成本 → 对应成本项目</span><span>主品、赠品库存 → 方案可达性</span></p>
+          </div>
+        </div>
+      </details>
+    </section>
+    <section class="roe-expansion exec-context" id="roe-panel-equity" aria-labelledby="exec-equity-title" hidden>
+      <span class="exec-section-label">资本结构</span><h2 id="exec-equity-title">股东权益支持的资产规模</h2><p>权益乘数＝平均总资产 ÷ 平均股东权益。</p>
+    </section>
+
+    <section class="roe-expansion chain-profit" id="roe-panel-profit" aria-label="销售净利率与活动贡献的经营拆解">
+      <div class="chain-connector"><span>盈利能力 · 本系统聚焦经营利润</span></div>
+      <div class="chain-margin-layout">
+        <div class="chain-margin-name"><strong>销售净利率</strong><small>公司净利润 ÷ 公司营业收入</small></div>
+        <span class="chain-equals" aria-hidden="true">＝</span>
+        <div class="chain-fraction" role="group" aria-label="分子为各经营单元贡献利润之和，扣公共经营费用、财务费用和税费，加其他净损益；分母为同期间各经营单元销售收入之和">
+          <div class="chain-numerator">
+            <div class="chain-operating-group">
+              <span class="chain-bracket-label">公司经营利润</span>
+              <button class="chain-sum" type="button" data-expand-contributions aria-expanded="true" aria-controls="contribution-scope"><span class="chain-sigma" aria-hidden="true">∑</span><span class="chain-sum-text">各经营单元贡献利润<small>查看产品与活动构成 <i aria-hidden="true">⌄</i></small></span></button>
+              <span class="chain-deduct">－ 公共经营费用</span>
+            </div>
+            <div class="chain-net-bridge"><span>－ 财务费用</span><span>－ 税费</span><span>＋ 其他净损益</span></div>
+          </div>
+          <div class="chain-denominator"><span class="chain-sigma" aria-hidden="true">∑</span><strong>各经营单元销售收入</strong><small>全部业务 · 同一期间</small></div>
+        </div>
+      </div>
+      <div class="chain-scope" id="contribution-scope">
+        <div class="chain-scope-items"><span>营销活动贡献</span><span>常规销售贡献</span><span>其他业务贡献</span></div>
+        <p>按产品、渠道、期间和活动／玩法组合划分经营单元；收入与成本各计一次。</p>
+        <details class="chain-accounting"><summary>查看汇总口径</summary><p>分子先加总贡献利润，再扣公司层面的费用；分母另行加总营业收入。经营利润率使用同一分母，分子为公司经营利润。各项利润率不直接相加。</p><p>可归属成本包括产品及渠道的变动成本、可摊销的活动固定费用；不可分摊的公共经营费用在公司层面扣除。公共费用、财务费用和税费均不重复扣减，其他净损益采用已确认且未重复计入的净额。</p><p>常规销售与其他业务也在公司汇总范围内；叠加玩法作为组合核算。下方活动用于下钻分析，候选记录不直接相加为公司结果。</p></details>
+      </div>
+
+      <div class="chain-connector"><span>从贡献加总，追到一项活动</span></div>
+      <section class="chain-activity" id="activity-contribution" aria-labelledby="activity-contribution-title">
+        <header class="chain-section-head">
+          <div class="chain-heading"><span class="chain-kicker">产品／活动贡献</span><h2 id="activity-contribution-title">玩法如何影响贡献利润</h2></div>
+          <details class="chain-activity-picker" id="overviewActivityPicker"><summary id="selectedActivityLabel">选择示例活动</summary><div id="overviewActivityList" aria-label="切换下钻活动"></div></details>
+        </header>
+        <p class="chain-activity-meta" id="overviewActivityMeta"></p>
+        <div class="chain-unit-equation" aria-label="活动贡献利润等于成交单价减单位变动成本，乘净销量，再减活动固定费用">
+          <strong>活动贡献利润</strong><span aria-hidden="true">＝</span>
+          <div class="chain-unit-terms">
+            <span class="chain-unit-op" aria-hidden="true">〔</span>
+            <a class="chain-term price" href="finance-agent.html"><b>成交单价</b><small>折扣、满减等</small></a><span class="chain-unit-op" aria-hidden="true">－</span>
+            <a class="chain-term cost" href="finance-agent.html"><b>单位变动成本</b><small>主品、赠品、玩法成本</small></a><span class="chain-unit-op" aria-hidden="true">〕×</span>
+            <a class="chain-term quantity" href="market-agent.html?view=scenario"><b>净销量</b><small>市场预测响应于实际回流<br>财务要求销量</small></a><span class="chain-unit-op" aria-hidden="true">－</span>
+            <a class="chain-term fixed" href="finance-agent.html"><b>活动固定费用</b><small>归属活动、随销量摊薄</small></a>
+          </div>
+        </div>
+        <div class="chain-play-strip"><span>当前玩法组合</span><div id="overviewPlayNames"></div><a href="finance-agent.html">查看玩法明细 ↗</a></div>
+        <div class="chain-activity-foot"><p>使用现有活动与统一价格成本；按固定单位变动成本测算。</p></div>
+      </section>
+
+      <section class="chain-agents" aria-label="同一玩法进入财务与市场，再汇合到决策">
+        <div class="chain-branch-line" aria-hidden="true"></div>
+        <div class="chain-agent-grid">
+          <a class="chain-agent finance" href="finance-agent.html"><span class="chain-kicker">财务 Agent · 利润目标反推</span><h3>达到目标，需要卖多少？</h3><p>共同价格、成本和费用 → 所需销量</p><span class="chain-agent-action">进入财务 Agent ↗</span></a>
+          <a class="chain-agent market" href="market-agent.html?view=scenario"><span class="chain-kicker">市场 Agent · 同方案响应预测</span><h3>既定价格与玩法，预计卖多少？</h3><p>价格与玩法响应 → 预计净销量</p><span class="chain-agent-action">查看市场预测 ↗</span></a>
+        </div>
+        <p class="chain-basis">同一活动、同一基准、同一价格成本、同一评价窗口</p>
+        <div class="chain-merge" aria-hidden="true"></div>
+        <a class="chain-decision" href="decision-agent.html"><div><strong>准入比较与经营取舍</strong><span>预计销量不足则调整或退出；达标后，再比较增量利润与资源约束。</span></div><b>进入决策 Agent ↗</b></a>
+        <a class="chain-budget" href="budget-allocation.html"><strong>预算分配</strong><span>追加投放 → 新增销量 → 增量经营利润 → 组合择优</span><b>查看预算如何分配 ↗</b></a>
+        <a class="chain-budget" href="ab-test-lab.html"><strong>A/B 实验 Lab</strong><span>活动或调价 → 随机分组验证 → 回流分析 → 推广决策</span><b>查看实验与结果 ↗</b></a>
+        <a class="chain-budget" href="authorization.html"><strong>经营授权</strong><span>批准范围 → 关键动作审批 → Agent 范围内调配</span><b>查看授权边界 ↗</b></a>
+        <div class="chain-loop"><a href="execution-agent.html">实时监控和反馈迭代 ↗</a><span>实际销量 → 更新净销量预测 → 活动贡献 → 公司利润汇总</span><a href="#roe-panel-profit">回看公司利润 ↑</a></div>
+      </section>
+    </section>
+    <footer class="chain-footer">经营框架为概念展示；公司汇总按上述关系表达。</footer>
+  </main>
+  <script src="portal-nav.js"></script>
+  <script src="data.js"></script>
+  <script src="market-scenario-utils.js"></script>
+  <script src="scenario-navigation.js"></script>
+  <script src="company-overview.js"></script>
+</body>
+</html>

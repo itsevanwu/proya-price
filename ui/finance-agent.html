@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>经营利润多智能体实时系统 · 财务 Agent</title>
+<link rel="stylesheet" href="portal.css" />
+<link rel="stylesheet" href="scenario-navigation.css" />
+<style>
+  :root{
+    --bg:#f2f3f7;
+    --panel:#ffffff;
+    --line:#e7e8ee;
+    --line-strong:#dfe0e8;
+    --text:#1f2233;
+    --text-2:#5c6172;
+    --text-3:#9aa0b0;
+    --brand:#4f5bd5;
+    --brand-2:#6b74e0;
+    --brand-soft:#eceefb;
+    --a-bg:#fff3d6; --a-fg:#b7791f;   /* A 级 */
+    --b-bg:#fde2e4; --b-fg:#c0392b;   /* B 级 */
+    --sel-border:#4f5bd5;
+    --radius:10px;
+    --shadow:0 1px 2px rgba(31,34,51,.04), 0 1px 8px rgba(31,34,51,.04);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    font-size:13px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{display:flex;height:100vh;overflow:hidden;}
+
+  /* ===================== 左栏 ===================== */
+  .sidebar{
+    width:296px;flex:0 0 296px;background:var(--panel);
+    border-right:1px solid var(--line);
+    display:flex;flex-direction:column;min-width:0;
+  }
+  .list{flex:1;overflow-y:auto;padding:6px 14px 20px;}
+  .list::-webkit-scrollbar{width:8px;}
+  .list::-webkit-scrollbar-thumb{background:#d8dae3;border-radius:8px;}
+
+  .card{
+    background:#fff;border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px 12px 10px;margin-bottom:10px;cursor:pointer;position:relative;
+    transition:border-color .15s, box-shadow .15s;box-shadow:var(--shadow);
+  }
+  .card:hover{border-color:#d3d6e4;}
+  .card.active{border:1.5px solid var(--sel-border);box-shadow:0 0 0 3px rgba(79,91,213,.08);}
+  .card-top{display:flex;align-items:center;gap:8px;padding-right:72px;min-height:22px;}
+  .card-tag{font-size:12px;color:var(--text-2);}
+  .card-levels{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+  .lvl{
+    font-size:11px;font-weight:700;border-radius:5px;padding:1px 7px;line-height:1.5;white-space:nowrap;
+  }
+  .lvl.A{background:var(--a-bg);color:var(--a-fg);}
+  .lvl.B{background:var(--b-bg);color:var(--b-fg);}
+  .lvl.S{background:#e9e8ff;color:#5752a7;}
+  .lvl.D{background:#edf0f3;color:#626b76;}
+  .lvl.other{background:#f1f2f6;color:#73798a;}
+  .card-status{
+    position:absolute;top:10px;right:10px;
+    color:#b9bdcb;border:1px solid #e4e6ef;border-radius:4px;
+    font-size:11px;padding:1px 6px;transform:rotate(0deg);
+  }
+  .card-title{font-weight:700;font-size:15px;margin:10px 0 6px;}
+  .card-sub{color:var(--text-3);font-size:12px;}
+  .card-sub + .card-sub{margin-top:3px;}
+  .card-bottom-tag{
+    position:absolute;right:10px;bottom:9px;
+    background:#f3f4f9;color:#8b90a2;border-radius:5px;
+    font-size:11px;padding:2px 8px;
+  }
+
+  /* ===================== 中栏 ===================== */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg);position:relative;}
+  .detail{flex:1;overflow-y:auto;min-width:0;}
+  .detail::-webkit-scrollbar{width:9px;}
+  .detail::-webkit-scrollbar-thumb{background:#d8dae3;border-radius:8px;}
+  .calc-footer{
+    flex:0 0 auto;display:flex;align-items:center;gap:18px;padding:12px 24px;
+    background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(31,34,51,.04);
+    z-index:4;
+  }
+  .calc-footer-note{flex:1;min-width:0;color:var(--text-2);font-size:12px;line-height:1.5;}
+  .calc-footer-note strong{color:var(--text);font-weight:700;}
+  .calc-footer-note span{color:var(--text-3);margin-left:8px;}
+  .calc-actions{display:flex;align-items:center;gap:10px;flex:0 0 auto;}
+
+  .head{
+    background:#f7f8fc;border-bottom:1px solid var(--line);
+    padding:14px 24px 12px;position:sticky;top:0;z-index:5;
+  }
+  .head-line1{display:flex;align-items:center;gap:12px;}
+  .head-title{font-size:16px;font-weight:700;}
+  .head-req{color:var(--brand);font-size:12px;font-weight:600;letter-spacing:.3px;}
+  .head-line2{
+    display:flex;flex-wrap:wrap;gap:22px;margin-top:12px;color:var(--text-2);
+  }
+  .kv{display:flex;align-items:center;gap:8px;font-size:12.5px;}
+  .kv .k{color:var(--text-3);}
+  .kv .v{color:var(--text);}
+
+  .section{padding:18px 24px 4px;}
+  .section-title{
+    display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;
+    margin-bottom:12px;
+  }
+  .section-title::before{
+    content:"";width:4px;height:15px;border-radius:2px;background:var(--brand);
+    display:inline-block;
+  }
+  .section-title .cnt{color:var(--text-3);font-weight:500;}
+
+  .info-grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:12px 40px;margin-bottom:6px;
+  }
+  .info-grid .kv{margin:0;}
+
+  /* ---- 表格工具条 / 列选择器 ---- */
+  .tbl-bar{
+    display:flex;align-items:center;gap:8px;margin-bottom:8px;
+  }
+  .tbl-bar .spacer{flex:1;}
+  .btn-col{
+    border:1px solid var(--line-strong);background:#fff;color:var(--text-2);
+    border-radius:7px;padding:5px 11px;font-size:12px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .btn-col:hover{background:#f5f6fb;color:var(--text);}
+  .btn-col.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft);}
+
+  .col-pop{
+    position:absolute;z-index:40;background:#fff;border:1px solid var(--line-strong);
+    border-radius:10px;box-shadow:0 8px 28px rgba(31,34,51,.14);
+    width:420px;max-height:360px;overflow:auto;padding:12px;display:none;
+  }
+  .col-pop.open{display:block;}
+  .col-pop .ph{font-weight:600;font-size:12px;color:var(--text-3);margin:0 0 8px;}
+  .col-pop .opts{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;}
+  .col-pop label{display:flex;align-items:center;gap:7px;font-size:12.5px;
+    padding:4px 6px;border-radius:6px;cursor:pointer;user-select:none;}
+  .col-pop label:hover{background:#f5f6fb;}
+  .col-pop .pop-foot{display:flex;gap:8px;margin-bottom:10px;}
+  .col-pop .pop-foot button{
+    border:1px solid var(--line-strong);background:#fff;border-radius:6px;
+    padding:3px 10px;font-size:12px;cursor:pointer;color:var(--text-2);
+  }
+
+  .tbl-wrap{
+    overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:#fff;
+  }
+  .tbl-wrap::-webkit-scrollbar{height:10px;}
+  .tbl-wrap::-webkit-scrollbar-thumb{background:#d8dae3;border-radius:8px;}
+  table.data{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;}
+  table.data th,table.data td{
+    padding:9px 12px;font-size:12.5px;text-align:left;white-space:nowrap;
+    border-bottom:1px solid var(--line);border-right:1px solid #f0f1f6;
+  }
+  table.data thead th{
+    background:#fafbfd;color:var(--text-2);font-weight:600;position:sticky;top:0;z-index:2;
+  }
+  table.data tbody tr:last-child td{border-bottom:none;}
+  table.data td.num{text-align:right;font-variant-numeric:tabular-nums;}
+  table.data tbody tr:hover td{background:#fafbff;}
+  .cell-ratio{color:var(--text);}
+  .cell-hl{background:#e8f0fe !important;border-radius:4px;display:inline-block;
+    padding:1px 6px;color:#3b6fd4;}
+  table.data th.select-col,table.data td.select-col{
+    width:52px;min-width:52px;padding-left:10px;padding-right:10px;text-align:center;
+  }
+  table.data th.select-col{position:sticky;left:0;z-index:3;}
+  table.data td.select-col{position:sticky;left:0;background:#fff;z-index:1;}
+  table.data tbody tr:hover td.select-col{background:#fafbff;}
+  .row-check,.all-check{width:14px;height:14px;accent-color:var(--brand);cursor:pointer;vertical-align:middle;}
+  .calc-btn{
+    min-height:44px;border:1px solid var(--brand);background:var(--brand);color:#fff;
+    border-radius:8px;padding:0 20px;font-size:13px;font-weight:600;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
+    transition:background .15s,transform .15s,border-color .15s;
+  }
+  .calc-btn:hover{background:#404cc2;border-color:#404cc2;}
+  .calc-btn:active{transform:translateY(1px);}
+  .calc-btn.calc-reset{background:#fff;color:var(--brand);}
+  .calc-btn.calc-reset:hover{background:var(--brand-soft);border-color:var(--brand);}
+  .calc-btn:disabled{background:#c8cbe5;border-color:#c8cbe5;color:#fff;cursor:not-allowed;}
+  .calc-btn.calc-reset:disabled{background:#fff;border-color:#d7d9e5;color:#b8bbca;}
+  .calc-count{font-size:11px;color:inherit;opacity:.78;}
+
+  /* ===================== 测算模型与销量曲线 ===================== */
+  .right-body.report-ready{display:block;text-align:left;padding:24px 32px;}
+  .report-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
+  .report-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px;}
+  .report-summary-title{font-size:16px;font-weight:700;color:var(--text);}
+  .report-summary-sub{font-size:12px;color:var(--text-3);margin-top:5px;line-height:1.5;}
+  .report-count{font-size:12px;color:var(--brand);background:var(--brand-soft);border-radius:999px;padding:4px 9px;white-space:nowrap;}
+  .model-panel{padding:18px 20px;border:1px solid var(--line);border-radius:10px;background:#fbfcff;}
+  .target-control{display:grid;grid-template-columns:minmax(170px,1fr) minmax(260px,2fr);align-items:center;gap:8px 22px;}
+  .control-title{color:var(--text-2);font-size:13px;font-weight:600;}
+  .target-value{display:block;margin-top:5px;color:var(--brand);font-size:27px;font-weight:700;font-variant-numeric:tabular-nums;}
+  input[type="range"].model-range{width:100%;margin:10px 0 3px;accent-color:var(--brand);cursor:pointer;}
+  .range-ends{display:flex;justify-content:space-between;color:var(--text-3);font-size:11px;}
+  .cost-inputs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:17px;padding-top:15px;border-top:1px solid var(--line);}
+  .cost-input-card{min-width:0;}
+  .cost-input-label{display:block;margin-bottom:6px;color:var(--text-2);font-size:12px;font-weight:600;}
+  .currency-field{display:flex;align-items:center;border:1px solid var(--line-strong);border-radius:7px;background:#fff;overflow:hidden;}
+  .currency-field:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px rgba(79,91,213,.10);}
+  .currency-symbol{padding-left:11px;color:var(--text-3);font-size:13px;}
+  .cost-input{width:100%;min-width:0;padding:9px 10px;border:0;outline:0;background:transparent;color:var(--text);font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;}
+  .model-note{margin:13px 0 0;color:var(--text-3);font-size:11px;line-height:1.65;}
+  .formula-note{margin-top:10px;padding:10px 12px;background:#f1f3fa;border-radius:7px;color:var(--text-2);font-size:11px;line-height:1.7;}
+  .formula-note strong{color:var(--text);font-weight:600;}
+  .curve-section{margin-top:24px;}
+  .curve-heading{display:flex;align-items:baseline;gap:10px;margin-bottom:9px;}
+  .curve-heading h3,.records-heading h3{margin:0;color:var(--text);font-size:14px;font-weight:700;}
+  .curve-heading span,.records-heading span{color:var(--text-3);font-size:11px;}
+  .curve-frame{border:1px solid var(--line);border-radius:10px;background:#fff;padding:12px 14px 8px;}
+  .curve-svg{display:block;width:100%;height:auto;overflow:visible;}
+  .curve-legend{display:flex;flex-wrap:wrap;gap:7px 9px;padding:8px 4px 2px;color:var(--text-2);font-size:11px;}
+  .curve-legend-item{display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;user-select:none;}
+  .curve-legend-item:hover{background:#f7f8fc;}
+  .curve-legend-item input{margin:0;accent-color:var(--brand);cursor:pointer;}
+  .curve-swatch{display:inline-block;width:17px;height:3px;border-radius:2px;}
+  .curve-note{min-height:18px;margin:8px 2px 0;color:var(--text-3);font-size:11px;line-height:1.5;}
+  .records-section{margin:0 0 24px;}
+  .records-heading{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;}
+  .records-list{display:flex;gap:12px;overflow-x:auto;padding:1px 2px 12px;scroll-snap-type:x proximity;}
+  .records-list::-webkit-scrollbar{height:7px;}
+  .records-list::-webkit-scrollbar-thumb{background:#d8dae3;border-radius:8px;}
+  .measurement-record{flex:0 0 360px;min-width:0;padding:15px 16px;border:1px solid var(--line);border-radius:10px;background:#fff;scroll-snap-align:start;}
+  .record-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line);}
+  .record-title-line{display:flex;align-items:center;gap:8px;min-width:0;}
+  .record-title{font-size:13px;font-weight:700;color:var(--text);}
+  .record-kind{padding:2px 7px;border-radius:5px;background:#f1f2f6;color:var(--text-2);font-size:10px;white-space:nowrap;}
+  .record-kind.imported{background:#eef0fb;color:var(--brand);}
+  .record-time{font-size:10px;color:var(--text-3);white-space:nowrap;}
+  .record-delete{border:1px solid var(--line);border-radius:6px;background:#fff;color:#8c5560;padding:4px 8px;font-size:11px;cursor:pointer;white-space:nowrap;}
+  .record-delete:hover{border-color:#d6aab0;background:#fff7f7;color:#a83d4a;}
+  .record-delete:focus-visible,.curve-legend-item:focus-within{outline:3px solid rgba(79,91,213,.2);outline-offset:2px;}
+  .record-price-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:11px 0;}
+  .record-price{padding:9px 10px;background:#f7f8fc;border-radius:7px;min-width:0;}
+  .record-price-label{display:block;color:var(--text-3);font-size:10px;line-height:1.4;}
+  .record-price-value{display:block;margin-top:5px;color:var(--text);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .record-price.target{background:var(--brand-soft);}
+  .record-price.target .record-price-value{color:var(--brand);}
+  .record-cost-line{color:var(--text-3);font-size:10px;line-height:1.5;margin:0 0 10px;}
+  .record-plays-title{color:var(--text-2);font-size:11px;font-weight:600;margin-bottom:6px;}
+  .record-play-chips{display:flex;flex-wrap:wrap;gap:5px;max-height:80px;overflow:auto;}
+  .record-play-chip{max-width:100%;padding:3px 7px;border:1px solid #edf0f5;border-radius:5px;background:#fbfcfd;color:var(--text-2);font-size:10px;line-height:1.4;}
+  .record-details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;}
+  .record-details summary{color:var(--brand);font-size:11px;cursor:pointer;}
+  .record-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px;}
+  .record-result-item{padding:7px 9px;background:#f7f8fc;border-radius:6px;min-width:0;}
+  .record-result-item span{display:block;color:var(--text-3);font-size:10px;line-height:1.4;}
+  .record-result-item strong{display:block;margin-top:4px;color:var(--text-2);font-size:11px;font-variant-numeric:tabular-nums;}
+  .record-source{margin-top:9px;color:var(--text-3);font-size:10px;line-height:1.5;}
+  .report-note{margin-top:12px;color:var(--text-3);font-size:11px;line-height:1.55;}
+  .toast{
+    position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(8px);
+    background:rgba(31,34,51,.9);color:#fff;padding:9px 14px;border-radius:7px;font-size:12px;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:80;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* 关闭时只留下右侧入口，不再给主工作区预留一整列。打开时同一个容器变成全屏抽屉。 */
+  .right{
+    position:fixed;inset:0;z-index:60;display:block;pointer-events:none;
+    background:transparent;border:0;
+  }
+  .report-edge{
+    position:absolute;right:0;top:50%;transform:translateY(-50%);
+    width:48px;min-height:132px;padding:14px 10px;border:1px solid var(--line-strong);
+    border-right:0;border-radius:12px 0 0 12px;background:#fff;color:var(--text-2);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+    cursor:pointer;pointer-events:auto;box-shadow:-3px 5px 16px rgba(31,34,51,.10);
+    transition:opacity .18s ease,transform .28s cubic-bezier(.22,.72,.2,1),background .15s,color .15s;
+  }
+  .report-edge:hover{background:#f7f8fc;color:var(--brand);}
+  .report-edge:focus-visible,.collapse-btn:focus-visible{outline:3px solid rgba(79,91,213,.24);outline-offset:2px;}
+  .report-edge .edge-ico{font-size:16px;line-height:1;}
+  .report-edge .edge-label{font-size:12px;line-height:1.1;writing-mode:vertical-rl;text-orientation:mixed;}
+  .report-edge .edge-arrow{font-size:14px;line-height:1;color:var(--brand);}
+
+  .drawer-backdrop{
+    position:fixed;inset:0;z-index:55;background:rgba(31,34,51,.24);
+    opacity:0;visibility:hidden;pointer-events:none;transition:opacity .34s ease,visibility 0s linear .34s;
+  }
+  .drawer-backdrop.is-visible{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .34s ease;}
+  .report-drawer{
+    position:absolute;inset:0;display:flex;flex-direction:column;background:var(--panel);
+    transform:translateX(100%);opacity:0;visibility:hidden;pointer-events:none;
+    box-shadow:-18px 0 48px rgba(31,34,51,.16);overscroll-behavior:contain;
+    transition:transform .36s cubic-bezier(.22,.72,.2,1),opacity .22s ease,visibility 0s linear .36s;
+  }
+  .right-head{
+    display:flex;align-items:center;gap:8px;padding:16px 28px;border-bottom:1px solid var(--line);
+    font-weight:700;font-size:14px;white-space:nowrap;min-height:64px;flex:0 0 auto;
+    background:#fff;
+  }
+  .right-head .ico{font-size:14px;}
+  .right-head .txt{font-size:15px;}
+  .collapse-btn{
+    margin-left:auto;width:auto;height:34px;padding:0 14px;
+    border:1px solid var(--line-strong);border-radius:8px;background:#fff;color:var(--text-2);
+    display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;line-height:1;
+    cursor:pointer;pointer-events:auto;
+  }
+  .collapse-btn:hover{background:#f5f6fb;color:var(--text);}
+  .right-body{
+    flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:20px;color:var(--text-3);gap:6px;overflow:auto;
+  }
+  .right.drawer-open .report-drawer{
+    transform:translateX(0);opacity:1;visibility:visible;pointer-events:auto;
+    transition:transform .36s cubic-bezier(.22,.72,.2,1),opacity .22s ease;
+  }
+  .right.drawer-open .report-edge{opacity:0;pointer-events:none;transform:translate(14px,-50%);}
+  @media (prefers-reduced-motion:reduce){
+    .report-drawer,.drawer-backdrop,.report-edge{transition:none !important;}
+  }
+  @media (max-width:860px){
+    .calc-footer{align-items:stretch;flex-direction:column;gap:10px;padding:12px 16px;}
+    .calc-actions{width:100%;}
+    .calc-actions .calc-btn{flex:1;}
+    .right-head{padding-left:16px;padding-right:16px;}
+    .right-body.report-ready{padding:20px 16px;}
+    .target-control{grid-template-columns:1fr;gap:4px;}
+    .target-value{font-size:24px;}
+  }
+  @media (max-width:560px){
+    .cost-inputs{grid-template-columns:1fr;gap:10px;}
+    .record-price-grid{grid-template-columns:1fr 1fr;}
+    .record-price.target{grid-column:1/-1;}
+    .record-result-grid{grid-template-columns:1fr 1fr;}
+    .record-head{align-items:flex-start;flex-direction:column;gap:7px;}
+    .measurement-record{flex-basis:min(86vw,360px);}
+    .curve-frame{padding:8px 6px 6px;}
+  }
+  .empty-ico{font-size:52px;line-height:1;filter:grayscale(.1);opacity:.9;}
+  .empty-l1{font-size:14px;color:var(--text-2);margin-top:6px;}
+  .empty-l2{font-size:12.5px;}
+  body.drawer-lock{overflow:hidden;}
+</style>
+</head>
+<body class="finance-page">
+<div id="portalNavMount"></div>
+<div class="app">
+
+  <!-- ================= 左栏 ================= -->
+  <aside class="sidebar">
+    <div class="list" id="activityList"></div>
+  </aside>
+
+  <!-- ================= 中栏 ================= -->
+  <main class="main">
+    <div id="scenarioContextMount"></div>
+    <div class="detail" id="detail"></div>
+    <div class="calc-footer" id="calcFooter">
+      <div class="calc-footer-note" id="calcFooterNote"></div>
+      <div class="calc-actions">
+        <button class="calc-btn calc-append" id="calcAppendBtn" type="button">
+          测算并加入对比 <span class="calc-count" id="calcAppendCount"></span>
+        </button>
+        <button class="calc-btn calc-reset" id="calcResetBtn" type="button">
+          测算并重置对比 <span class="calc-count" id="calcResetCount"></span>
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ================== 报告详情抽屉 ================== -->
+  <div class="drawer-backdrop" id="drawerBackdrop" aria-hidden="true"></div>
+  <aside class="right" id="rightPanel" aria-label="报告详情">
+    <button class="report-edge" id="reportEdgeBtn" type="button" title="打开报告详情" aria-label="打开报告详情" aria-expanded="false">
+      <span class="edge-ico">▤</span>
+      <span class="edge-label">报告详情</span>
+      <span class="edge-arrow">‹</span>
+    </button>
+    <div class="report-drawer" id="reportDrawer" aria-hidden="true">
+      <div class="right-head">
+        <span class="ico">📋</span><span class="txt" id="reportTitle">报告详情</span>
+        <button class="collapse-btn" id="collapseBtn" type="button" title="收起报告详情" aria-label="收起报告详情">收起</button>
+      </div>
+      <div class="right-body" id="reportBody"></div>
+    </div>
+  </aside>
+
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 列选择器弹层 -->
+<div class="col-pop" id="colPop"></div>
+
+<script src="data.js"></script>
+<script src="market-scenario-utils.js"></script>
+<script src="scenario-navigation.js"></script>
+<script>
+(function(){
+  const D = window.APP_DATA;
+  const U = window.MarketScenarioUtils;
+  const NAV = window.ScenarioNavigation;
+  if(!D){ document.body.innerHTML = '<p style="padding:24px">未找到 data.js</p>'; return; }
+
+  let currentId = NAV?.get().activityId || D.meta.currentActivityId;
+  const openColPopFor = { table:null }; // 当前打开列选择器的表
+  const playSelection = Object.create(null); // { activityId: Set<rowIndex> }
+  const calculationHistory = Object.create(null); // { activityId: MeasurementRecord[] }
+  const costAssumptionsByActivity = Object.create(null); // editable currency assumptions per activity
+  const curveVisibility = Object.create(null); // { recordId: boolean }
+  const curveColors = ['#4f5bd5','#14877e','#bd694b','#7b65b1','#3f7896','#aa8732','#b14f75','#637d44'];
+  let targetMargin = Number(D.sharedScenarioDemo?.defaultTargetMargin ?? 0.40);
+  let recordSequence = 0;
+  let toastTimer = null;
+
+  /* ---------- 全局文案 ---------- */
+  document.getElementById('reportTitle').textContent = D.meta.reportTitle;
+
+  /* ---------- 左栏渲染 ---------- */
+  function renderList(){
+    const box = document.getElementById('activityList');
+    box.innerHTML = '';
+    D.activities.forEach(a=>{
+      const el = document.createElement('div');
+      el.className = 'card' + (a.id===currentId ? ' active':'');
+      el.dataset.id = a.id;
+      el.innerHTML = `
+        <span class="card-status">${escapeHtml(a.status||'')}</span>
+        <div class="card-top">
+          <span class="card-tag">${escapeHtml(a.tag||'')}</span>
+          <span class="card-levels">
+            ${levelBadge('机制',a.mechanismLevel)}
+            ${levelBadge('赠品',a.giftLevel)}
+          </span>
+        </div>
+        <div class="card-title">${escapeHtml(a.title)}</div>
+        <div class="card-sub">${escapeHtml(a.submitter||'')}</div>
+        <div class="card-sub">${escapeHtml(a.submitTime||'')}</div>
+        <span class="card-bottom-tag">${escapeHtml(a.tagBottom||'')}</span>
+      `;
+      el.addEventListener('click',()=>{
+        currentId=a.id;
+        NAV?.set({activityId:currentId});
+        renderList(); renderDetail();
+      });
+      box.appendChild(el);
+    });
+  }
+
+  /* ---------- 列选择器状态：内存中保存每表当前显示的列 ---------- */
+  const colState = {}; // { category:Set(keys), play:Set(keys) }
+  function initColState(){
+    ['category','play'].forEach(t=>{
+      colState[t] = new Set(
+        D.columns[t].filter(c=>c.default!==false).map(c=>c.key)
+      );
+    });
+  }
+
+  function ensurePlaySelection(activity){
+    const valid = new Set(activity.playRows.map((_, index)=>index));
+    if(!playSelection[activity.id]){
+      playSelection[activity.id] = valid;
+    }else{
+      // 数据更新时清掉已经不存在的行索引，同时保留用户当前选择。
+      playSelection[activity.id] = new Set(
+        [...playSelection[activity.id]].filter(index=>valid.has(index))
+      );
+    }
+    return playSelection[activity.id];
+  }
+
+  function selectedPlayIndexes(activity){
+    return [...ensurePlaySelection(activity)].sort((a,b)=>a-b);
+  }
+
+  function escapeHtml(value){
+    return String(value===undefined || value===null ? '' : value)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+
+  function levelBadge(label, level){
+    const value = String(level || '—');
+    const cls = ['S','A','B','D'].includes(value) ? value : 'other';
+    const text = label ? `${escapeHtml(label)} ${escapeHtml(value)}级` : `${escapeHtml(value)}级`;
+    return `<span class="lvl ${cls}">${text}</span>`;
+  }
+  function kvValue(value){
+    return typeof value === 'string' && value.startsWith('<span class="lvl ')
+      ? value : escapeHtml(value);
+  }
+
+  function recordsFor(activity){
+    if(!calculationHistory[activity.id]){
+      calculationHistory[activity.id] = (activity.calculationRecords || []).map(record=>({
+        ...record,
+        playIndexes:[...(record.playIndexes || [])],
+        playNames:[...(record.playNames || [])],
+        results:{...(record.results || {})},
+        costSnapshot:{...U.activityCosts(activity,undefined,record),...(record.costSnapshot || {})},
+      }));
+    }
+    return calculationHistory[activity.id];
+  }
+
+  function numericValue(value){
+    const parsed = typeof value === 'number' ? value : Number(String(value ?? '').replace(/[^0-9.-]/g,''));
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function referencePrices(activity){
+    const record = (activity.calculationRecords || []).find(item=>item.retailPrice !== null && item.extremeFinalPrice !== null);
+    if(record) return { retailPrice:record.retailPrice, extremeFinalPrice:record.extremeFinalPrice };
+    const product = activity.categoryRows && activity.categoryRows[0];
+    return { retailPrice:numericValue(product && product.retailPrice), extremeFinalPrice:null };
+  }
+
+  function recordPrices(record){
+    return {
+      retailPrice:numericValue(record.retailPrice ?? record.results?.['零售价']),
+      extremeFinalPrice:numericValue(record.extremeFinalPrice ?? record.results?.['极限最终到手价']),
+    };
+  }
+
+  function costAssumptionsFor(activity){
+    const defaults = U.activityCosts(activity,undefined,{playIndexes:selectedPlayIndexes(activity)});
+    if(!costAssumptionsByActivity[activity.id]){
+      costAssumptionsByActivity[activity.id] = {
+        ...defaults,
+        isEdited:false,
+        unitCostEdited:false,
+        fixedCostEdited:false,
+      };
+    }else{
+      const assumptions = costAssumptionsByActivity[activity.id];
+      Object.assign(assumptions,{product:defaults.product,gift:defaults.gift,playIncrement:defaults.playIncrement});
+      if(!assumptions.unitCostEdited){
+        assumptions.unitVariableCost = defaults.unitVariableCost;
+        assumptions.total = defaults.total;
+      }
+      if(!assumptions.fixedCostEdited) assumptions.fixedCost = defaults.fixedCost;
+    }
+    return costAssumptionsByActivity[activity.id];
+  }
+
+  function costFor(record, assumptions){
+    return record.costSnapshot || assumptions;
+  }
+
+  function draftFor(activity){
+    return {
+      id:`draft-${activity.id}`,
+      label:'当前假设（未提交）',
+      ...referencePrices(activity),
+      costSnapshot:{...costAssumptionsFor(activity)},
+    };
+  }
+
+  function salesThreshold(record, margin=targetMargin, assumptions){
+    const {extremeFinalPrice:price} = recordPrices(record);
+    return U.requiredSalesForMargin(price,costFor(record,assumptions),margin);
+  }
+
+  function rawRequiredSales(record, margin=targetMargin, assumptions){
+    const result = salesThreshold(record,margin,assumptions);
+    return result.feasible ? (result.rawRequiredSales ?? result.requiredSales) : null;
+  }
+
+  function requiredSales(record, margin=targetMargin, assumptions){
+    const raw = rawRequiredSales(record,margin,assumptions);
+    return raw === null ? null : Math.ceil(raw - 1e-9);
+  }
+
+  function formatMoney(value){
+    return value === null || value === undefined || !Number.isFinite(Number(value))
+      ? '—' : `¥${Number(value).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  }
+
+  function formatUnits(value){
+    return value === null ? '无有限解' : `${Math.ceil(value).toLocaleString('zh-CN')} 件`;
+  }
+
+  function formatRoundTime(date){
+    const pad = n => String(n).padStart(2,'0');
+    return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function showToast(message){
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>toast.classList.remove('show'), 2200);
+  }
+
+  function visibleCols(t){
+    return D.columns[t].filter(c=>colState[t].has(c.key));
+  }
+
+  /* ---------- 生成一个表格 ---------- */
+  function renderTable(tableKey, rows, activityId){
+    const cols = visibleCols(tableKey);
+    const isPlay = tableKey === 'play';
+    const activity = isPlay ? D.activities.find(x=>x.id===activityId) : null;
+    const selection = activity ? ensurePlaySelection(activity) : null;
+    const selectedCount = selection ? selection.size : 0;
+    const allSelected = !!rows.length && selectedCount === rows.length;
+    const selectHead = isPlay
+      ? `<th class="select-col"><input class="all-check" type="checkbox" data-play-select-all aria-label="全选玩法" ${allSelected?'checked':''} ${rows.length?'':'disabled'}></th>`
+      : '';
+    let body;
+    if(!rows || !rows.length){
+      body = `<tr><td colspan="${Math.max(cols.length + (isPlay?1:0),1)}" style="color:#9aa0b0;padding:22px;text-align:center">暂无数据</td></tr>`;
+    }else{
+      body = rows.map((r,rowIndex)=>{
+        const selectCell = isPlay
+          ? `<td class="select-col"><input class="row-check" type="checkbox" data-play-index="${rowIndex}" aria-label="选择玩法 ${rowIndex+1}" ${selection.has(rowIndex)?'checked':''}></td>`
+          : '';
+        const tds = cols.map(c=>{
+          let v = (r[c.key]===undefined||r[c.key]===null) ? '' : r[c.key];
+          const cls = (c.align==='right')?'num':'';
+          let inner;
+          if(tableKey==='play' && c.key==='startTime' && r._highlightStart){
+            inner = v==='' ? '' : `<span class="cell-hl">${escapeHtml(v)}</span>`;
+          }else{
+            inner = escapeHtml(v);
+          }
+          return `<td class="${cls}">${inner}</td>`;
+        }).join('');
+        return `<tr>${selectCell}${tds}</tr>`;
+      }).join('');
+    }
+    const ths = cols.map(c=>{
+      const w = c.width?`min-width:${c.width}px;`:'';
+      const ar = c.align==='right'?'text-align:right;':'';
+      return `<th style="${w}${ar}">${c.label}</th>`;
+    }).join('');
+    return `<div class="tbl-wrap"><table class="data">
+      <thead><tr>${selectHead}${ths}</tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+  }
+
+  function renderBar(tableKey, total, shown, activity){
+    const isPlay = tableKey === 'play';
+    const selectedCount = isPlay && activity ? ensurePlaySelection(activity).size : 0;
+    return `<div class="tbl-bar">
+      <span style="color:#9aa0b0;font-size:12px">显示 ${shown}/${total} 列${isPlay ? ` · 已选 ${selectedCount}/${activity.playRows.length}` : ''}</span>
+      <span class="spacer"></span>
+      <button class="btn-col${openColPopFor.table===tableKey?' on':''}" data-table="${tableKey}">
+        ⚙ 列显示
+      </button>
+    </div>`;
+  }
+
+  function syncCalcFooter(activity){
+    const footer = document.getElementById('calcFooter');
+    const note = document.getElementById('calcFooterNote');
+    const appendBtn = document.getElementById('calcAppendBtn');
+    const resetBtn = document.getElementById('calcResetBtn');
+    const appendCount = document.getElementById('calcAppendCount');
+    const resetCount = document.getElementById('calcResetCount');
+    if(!activity){
+      footer.hidden = true;
+      return;
+    }
+    footer.hidden = false;
+    const selected = selectedPlayIndexes(activity).length;
+    const total = activity.playRows.length;
+    note.innerHTML = `<strong>已选 ${selected} / ${total} 条玩法</strong><span>${selected ? '确认后开始测算' : '请先选择玩法'}</span>`;
+    appendCount.textContent = selected ? `（${selected}）` : '';
+    resetCount.textContent = selected ? `（${selected}）` : '';
+    appendBtn.disabled = selected === 0;
+    resetBtn.disabled = selected === 0;
+  }
+
+  /* ---------- 中栏详情渲染 ---------- */
+  function renderDetail(){
+    const a = D.activities.find(x=>x.id===currentId);
+    const box = document.getElementById('detail');
+    if(!a){ box.innerHTML=''; return; }
+
+    const headL2 = [
+      ['渠道', a.channel],
+      ['机制级别', levelBadge('',a.mechanismLevel)],
+      ['赠品级别', levelBadge('',a.giftLevel)],
+      ['需求分类', a.demandCategory],
+      ['申请人', a.submitter],
+      ['审批人', a.approver],
+      ['提交时间', a.submitTimeDetail||a.submitTime],
+    ].map(([k,v])=>`<span class="kv"><span class="k">${escapeHtml(k)}</span><span class="v">${kvValue(v)}</span></span>`).join('');
+
+    const infoGrid = [
+      ['活动名称', a.title],
+      ['渠道', a.channel],
+      ['机制级别', levelBadge('',a.mechanismLevel)],
+      ['赠品级别', levelBadge('',a.giftLevel)],
+      ['需求分类', a.demandCategory],
+      ['机制/玩法', a.mechanism],
+      ['提交时间', a.submitTimeDetail||a.submitTime],
+      ['申请人', a.submitter],
+      ['审批人', a.approver],
+      ['活动说明', a.description||'—'],
+    ].map(([k,v])=>`<span class="kv"><span class="k">${escapeHtml(k)}</span><span class="v">${kvValue(v)}</span></span>`).join('');
+
+    box.innerHTML = `
+      <div class="head">
+        <div class="head-line1">
+          <span class="head-title">${escapeHtml(a.title)}</span>
+          <span class="head-req">${escapeHtml(a.requirementNo)}</span>
+        </div>
+        <div class="head-line2">${headL2}</div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">活动基本信息</div>
+        <div class="info-grid">${infoGrid}</div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">品类明细 <span class="cnt">(${a.categoryRows.length} 行)</span></div>
+        ${renderBar('category', D.columns.category.length, visibleCols('category').length)}
+        ${renderTable('category', a.categoryRows)}
+      </div>
+
+      <div class="section" style="padding-bottom:24px">
+        <div class="section-title">玩法明细 <span class="cnt">(${a.playRows.length} 条 · 已选 ${selectedPlayIndexes(a).length} 条)</span></div>
+        ${renderBar('play', D.columns.play.length, visibleCols('play').length, a)}
+        ${renderTable('play', a.playRows, a.id)}
+      </div>
+    `;
+
+    // 绑定列显示按钮
+    box.querySelectorAll('.btn-col').forEach(btn=>{
+      btn.addEventListener('click',(e)=>{
+        e.stopPropagation();
+        toggleColPop(btn.dataset.table, btn);
+      });
+    });
+
+    // 玩法选择：默认全选，之后保留用户在当前活动上的选择。
+    box.querySelectorAll('[data-play-index]').forEach(cb=>{
+      cb.addEventListener('change',()=>{
+        const index = Number(cb.dataset.playIndex);
+        const selection = ensurePlaySelection(a);
+        if(cb.checked) selection.add(index);
+        else selection.delete(index);
+        renderDetail();
+      });
+    });
+    const selectAll = box.querySelector('[data-play-select-all]');
+    if(selectAll){
+      const selectedCount = ensurePlaySelection(a).size;
+      selectAll.indeterminate = selectedCount > 0 && selectedCount < a.playRows.length;
+      selectAll.addEventListener('change',()=>{
+        playSelection[a.id] = selectAll.checked
+          ? new Set(a.playRows.map((_, index)=>index))
+          : new Set();
+        renderDetail();
+      });
+    }
+    renderReport(a);
+    syncCalcFooter(a);
+  }
+
+  function calculateCurrentActivity(mode){
+    const activity = D.activities.find(x=>x.id===currentId);
+    if(!activity) return;
+    const indexes = selectedPlayIndexes(activity);
+    if(!indexes.length){
+      showToast('请至少选择一条玩法后再测算');
+      return;
+    }
+
+    const prices = referencePrices(activity);
+    const selectedRows = indexes.map(index=>activity.playRows[index]);
+    const records = recordsFor(activity);
+    const record = {
+      id:`record-${activity.id}-${Date.now()}-${++recordSequence}`,
+      label:`第${(mode==='replace' ? 1 : records.length+1)}次测算`,
+      recordType:'interactive-sample',
+      isStaticSample:false,
+      submittedAt:formatRoundTime(new Date()),
+      playIndexes:[...indexes],
+      playNames:selectedRows.map(row=>`${row.playType || '未分类'} ${row.playName || ''}`.trim()),
+      retailPrice:prices.retailPrice,
+      extremeFinalPrice:prices.extremeFinalPrice,
+      costSnapshot:{...costAssumptionsFor(activity)},
+      submittedTargetMargin:targetMargin,
+      results:{
+        '零售价':prices.retailPrice===null?'—':prices.retailPrice.toFixed(2),
+        '极限最终到手价':prices.extremeFinalPrice===null?'—':prices.extremeFinalPrice.toFixed(2),
+      },
+      source:'价格结果暂沿用该活动导入的全玩法静态结果',
+    };
+    calculationHistory[activity.id] = mode==='replace' ? [record] : [...records,record];
+    renderReport(activity);
+    setReportDrawerOpen(true);
+    showToast(mode==='replace' ? '已重置对比并保存最新测算记录' : `${record.label}已加入对比`);
+  }
+
+  function renderReport(activity){
+    const body = document.getElementById('reportBody');
+    if(!body || !activity) return;
+    const records = recordsFor(activity);
+    const assumptions = costAssumptionsFor(activity);
+    if(!records.length){
+      body.className = 'right-body';
+      body.innerHTML = `
+        <div class="report-empty">
+          <div class="empty-ico">⌛</div>
+          <div class="empty-l1">当前没有测算记录</div>
+          <div class="empty-l2">可返回玩法明细重新测算；重新载入页面会恢复导入的静态记录</div>
+        </div>`;
+      return;
+    }
+
+    const recordCards = records.map((record,index)=>{
+      const prices = recordPrices(record);
+      const costs = costFor(record,assumptions);
+      const extraMetrics = Object.entries(record.results || {})
+        .filter(([label])=>label!=='零售价' && label!=='极限最终到手价');
+      const extraDetails = extraMetrics.length ? `
+        <details class="record-details">
+          <summary>此测算记录的其他汇总指标（${extraMetrics.length}）</summary>
+          <div class="record-result-grid">
+            ${extraMetrics.map(([label,value])=>`
+              <div class="record-result-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}
+          </div>
+        </details>` : '';
+      const timeText = record.isStaticSample
+        ? `记录导出 ${escapeHtml(record.exportedAt || '时间未提供')}`
+        : `提交于 ${escapeHtml(record.submittedAt || '时间未提供')}`;
+      const kindText = record.isStaticSample ? '静态导入记录' : '测算提交';
+      const sourceText = record.isStaticSample
+        ? `静态记录来源：${escapeHtml(record.source || '')} / ${escapeHtml(record.sheet || '')}。全玩法价格与初始共享成本已存为快照。`
+        : '本页测算快照：保存所选玩法的成本或手工覆盖值；价格沿用活动导入结果。选择玩法暂不重算价格，成本修改仅在本页生效。';
+      return `
+        <article class="measurement-record" data-record-id="${escapeHtml(record.id)}">
+          <div class="record-head">
+            <div class="record-title-line">
+              <span class="record-title">${escapeHtml(record.label || `第${index+1}次测算`)}</span>
+              <span class="record-kind ${record.isStaticSample?'imported':''}">${kindText}</span>
+            </div>
+            <button class="record-delete" type="button" data-delete-record="${escapeHtml(record.id)}" aria-label="删除测算记录：${escapeHtml(record.label)}">删除</button>
+          </div>
+          <div class="record-time">${timeText}</div>
+          <div class="record-price-grid">
+            <div class="record-price"><span class="record-price-label">零售价</span><strong class="record-price-value">${formatMoney(prices.retailPrice)}</strong></div>
+            <div class="record-price"><span class="record-price-label">极限最终到手价</span><strong class="record-price-value">${formatMoney(prices.extremeFinalPrice)}</strong></div>
+            <div class="record-price target"><span class="record-price-label"><span data-target-label>${Math.round(targetMargin*100)}%</span> 目标所需销量</span><strong class="record-price-value" data-volume-record="${escapeHtml(record.id)}">${formatUnits(requiredSales(record,targetMargin,assumptions))}</strong></div>
+          </div>
+          <p class="record-cost-line">成本快照：单位变动成本 <span data-variable-record="${escapeHtml(record.id)}">${formatMoney(costs.unitVariableCost)}</span>；活动固定费用 <span data-fixed-record="${escapeHtml(record.id)}">${formatMoney(costs.fixedCost)}</span><br>${escapeHtml(costs.source || '共享商品、赠品与玩法成本')}</p>
+          <div class="record-plays-title">玩法组合（${record.playNames.length} 条）</div>
+          <div class="record-play-chips">${record.playNames.map(name=>`<span class="record-play-chip">${escapeHtml(name)}</span>`).join('')}</div>
+          ${extraDetails}
+          <div class="record-source">${sourceText}</div>
+        </article>`;
+    }).join('');
+
+    body.className = 'right-body report-ready';
+    body.innerHTML = `
+      <div class="report-summary">
+        <div>
+          <div class="report-summary-title">${escapeHtml(activity.title)} · ${escapeHtml(activity.channel)}</div>
+          <div class="report-summary-sub">记录保留各自成本快照；当前假设可实时预览，提交后加入对比</div>
+        </div>
+        <span class="report-count">${records.length} 次测算</span>
+      </div>
+
+      <section class="records-section">
+        <div class="records-heading"><h3>测算提交记录</h3><span>横向浏览；每条记录可单独显示或隐藏</span></div>
+        <div class="records-list">${recordCards}</div>
+      </section>
+
+      <section class="model-panel" aria-label="活动贡献利润率目标与当前成本假设">
+        <div class="target-control">
+          <div>
+            <div class="control-title">目标活动贡献利润率</div>
+            <output class="target-value" id="targetMarginValue">${Math.round(targetMargin*100)}%</output>
+          </div>
+          <div>
+            <input class="model-range" id="targetMarginSlider" type="range" min="5" max="150" step="1" value="${Math.round(targetMargin*100)}" aria-label="目标活动贡献利润率">
+            <div class="range-ends"><span>5%</span><span>150%</span></div>
+          </div>
+        </div>
+        <div class="cost-inputs">
+          <label class="cost-input-card">
+            <span class="cost-input-label">单位可变成本（元/件）</span>
+            <span class="currency-field"><span class="currency-symbol">¥</span><input class="cost-input" id="unitVariableCostInput" type="number" min="0" step="0.01" inputmode="decimal" value="${assumptions.unitVariableCost.toFixed(2)}" aria-label="单位可变成本，元每件"></span>
+          </label>
+          <label class="cost-input-card">
+            <span class="cost-input-label">活动固定费用（元）</span>
+            <span class="currency-field"><span class="currency-symbol">¥</span><input class="cost-input" id="fixedCostInput" type="number" min="0" step="0.01" inputmode="decimal" value="${assumptions.fixedCost.toFixed(2)}" aria-label="活动固定费用，元"></span>
+          </label>
+        </div>
+        <p class="model-note">共享计算口径：单位可变成本＝商品成本＋赠品成本＋所选玩法新增单位成本，活动固定费用单列。默认明细：商品 ${formatMoney(assumptions.product)}＋赠品 ${formatMoney(assumptions.gift)}＋玩法 ${formatMoney(assumptions.playIncrement)}。手工输入覆盖当前总额，只影响本页假设，提交后保存成本快照。</p>
+        <p class="model-note"><strong>当前假设所需销量：<span id="currentRequiredSales"></span></strong><br><span id="currentCostSource"></span><br><span id="currentThresholdReason"></span></p>
+        <div class="formula-note"><strong>活动贡献利润率</strong> =［（活动到手价 − 单位可变成本）× 净销量 − 活动固定费用］÷（活动到手价 × 净销量）；尚未扣公共经营费用。<br><strong>反算销量</strong> = 活动固定费用 ÷［活动到手价 ×（1 − 目标活动贡献利润率）− 单位可变成本］，执行按整件向上取整。<br><strong>边界</strong>：固定费用大于零时，目标须低于单位贡献率；固定费用为零时，目标不高于单位贡献率的所有正销量均达标。本页将活动到手价用作单位收入。</div>
+      </section>
+
+      <section class="curve-section">
+        <div class="curve-heading"><h3>活动贡献利润率与所需销量</h3><span>横轴：目标活动贡献利润率　纵轴：所需销量</span></div>
+        <div class="curve-frame">
+          <svg class="curve-svg" id="salesCurve" viewBox="0 0 980 380" role="img" aria-label="目标活动贡献利润率与所需销量曲线"></svg>
+          <div class="curve-legend" id="curveLegend"></div>
+        </div>
+        <div class="curve-note" id="curveNote"></div>
+      </section>`;
+
+    body.querySelectorAll('[data-delete-record]').forEach(button=>{
+      button.addEventListener('click',()=>{
+        const record = records.find(item=>item.id===button.dataset.deleteRecord);
+        if(!record) return;
+        const confirmed = window.confirm(`确定删除「${record.label}」这条测算记录吗？删除只影响当前页面；刷新后会恢复初始记录并清除本次会话测算。`);
+        if(!confirmed) return;
+        calculationHistory[activity.id] = records.filter(item=>item.id!==record.id);
+        delete curveVisibility[record.id];
+        renderReport(activity);
+        showToast('已删除该条测算记录');
+      });
+    });
+    const curveLegend = document.getElementById('curveLegend');
+    curveLegend.addEventListener('change',event=>{
+      const toggle = event.target.closest('[data-curve-toggle]');
+      if(!toggle) return;
+      curveVisibility[toggle.dataset.curveToggle] = toggle.checked;
+      refreshScenarioView(activity);
+    });
+    document.getElementById('targetMarginSlider').addEventListener('input',event=>{
+      targetMargin = Number(event.target.value)/100;
+      refreshScenarioView(activity);
+    });
+    document.getElementById('unitVariableCostInput').addEventListener('input',event=>{
+      assumptions.unitVariableCost = Math.max(0,Number(event.target.value) || 0);
+      assumptions.total = assumptions.unitVariableCost;
+      assumptions.isEdited = true;
+      assumptions.unitCostEdited = true;
+      assumptions.source = '本页手工成本假设；已有记录保留原快照，其他页面使用共享默认成本。';
+      refreshScenarioView(activity);
+    });
+    document.getElementById('fixedCostInput').addEventListener('input',event=>{
+      assumptions.fixedCost = Math.max(0,Number(event.target.value) || 0);
+      assumptions.isEdited = true;
+      assumptions.fixedCostEdited = true;
+      assumptions.source = '本页手工成本假设；已有记录保留原快照，其他页面使用共享默认成本。';
+      refreshScenarioView(activity);
+    });
+    refreshScenarioView(activity);
+  }
+
+  function refreshScenarioView(activity){
+    if(!activity) return;
+    const records = recordsFor(activity);
+    const assumptions = costAssumptionsFor(activity);
+    const marginLabel = `${Math.round(targetMargin*100)}%`;
+    const targetOutput = document.getElementById('targetMarginValue');
+    if(targetOutput) targetOutput.textContent = marginLabel;
+    const draft = draftFor(activity);
+    const currentThreshold = salesThreshold(draft,targetMargin,assumptions);
+    document.getElementById('currentRequiredSales').textContent = formatUnits(currentThreshold.feasible ? currentThreshold.requiredSales : null);
+    document.getElementById('currentCostSource').textContent = assumptions.source || '共享商品、赠品与玩法成本';
+    document.getElementById('currentThresholdReason').textContent = currentThreshold.reason || '';
+
+    document.querySelectorAll('[data-target-label]').forEach(el=>el.textContent=marginLabel);
+    document.querySelectorAll('[data-volume-record]').forEach(el=>{
+      const record = records.find(item=>item.id===el.dataset.volumeRecord);
+      if(record) el.textContent = formatUnits(requiredSales(record,targetMargin,assumptions));
+    });
+    document.querySelectorAll('[data-variable-record]').forEach(el=>{
+      const record = records.find(item=>item.id===el.dataset.variableRecord);
+      if(record) el.textContent = formatMoney(costFor(record,assumptions).unitVariableCost);
+    });
+    document.querySelectorAll('[data-fixed-record]').forEach(el=>{
+      const record = records.find(item=>item.id===el.dataset.fixedRecord);
+      if(record) el.textContent = formatMoney(costFor(record,assumptions).fixedCost);
+    });
+    renderCurveChart(activity,[draft,...records],assumptions);
+  }
+
+  function renderCurveChart(activity,records,assumptions){
+    const svg = document.getElementById('salesCurve');
+    const legend = document.getElementById('curveLegend');
+    const note = document.getElementById('curveNote');
+    if(!svg || !legend || !note) return;
+    const width=980,height=380;
+    const left=78,right=26,top=26,bottom=56;
+    const plotWidth=width-left-right,plotHeight=height-top-bottom;
+    const xMin=5,xMax=150;
+    const x=value=>left+(value-xMin)/(xMax-xMin)*plotWidth;
+    const dashPatterns=['','8 5','3 4','10 4 2 4','1 4','12 4'];
+    const series=records.map((record,index)=>{
+      const points=[];
+      for(let margin=5;margin<=150;margin+=0.5){
+        const quantity=rawRequiredSales(record,margin/100,assumptions);
+        if(quantity!==null) points.push({margin,quantity});
+      }
+      return {record,index,color:curveColors[index%curveColors.length],dash:dashPatterns[index%dashPatterns.length],points};
+    }).filter(item=>curveVisibility[item.record.id]!==false);
+    const maxValue=Math.max(1,...series.flatMap(item=>item.points.map(point=>point.quantity)));
+    const roughStep=(maxValue*1.12)/5;
+    const magnitude=Math.pow(10,Math.floor(Math.log10(Math.max(roughStep,0.01))));
+    const normalized=roughStep/magnitude;
+    const multiplier=normalized<=1?1:normalized<=2?2:normalized<=5?5:10;
+    const yStep=multiplier*magnitude;
+    const yMax=Math.max(yStep,Math.ceil((maxValue*1.12)/yStep)*yStep);
+    const y=value=>top+plotHeight-(value/yMax)*plotHeight;
+    const target=targetMargin*100;
+    const feasibleLimits=series.map(item=>{
+      const price=recordPrices(item.record).extremeFinalPrice;
+      const costs=costFor(item.record,assumptions);
+      return price>0 ? (1-costs.unitVariableCost/price)*100 : xMin;
+    });
+    const commonLimit=feasibleLimits.length && Math.max(...feasibleLimits)-Math.min(...feasibleLimits)<0.0001
+      ? feasibleLimits[0] : null;
+    const yTicks=[];
+    for(let value=0;value<=yMax+1e-8;value+=yStep){
+      yTicks.push(`<line x1="${left}" y1="${y(value)}" x2="${width-right}" y2="${y(value)}" stroke="#e9ebf1" stroke-width="1"/>`);
+      yTicks.push(`<text x="${left-12}" y="${y(value)+4}" fill="#858b9b" font-size="11" text-anchor="end">${Math.round(value).toLocaleString('zh-CN')}</text>`);
+    }
+    const xTicks=[5,25,50,75,100,125,150].map(value=>`
+      <line x1="${x(value)}" y1="${top+plotHeight}" x2="${x(value)}" y2="${top+plotHeight+5}" stroke="#aeb3c0"/>
+      <text x="${x(value)}" y="${top+plotHeight+22}" fill="#858b9b" font-size="11" text-anchor="middle">${value}%</text>`).join('');
+    const shadeStart=commonLimit===null?xMax:Math.max(xMin,Math.min(xMax,commonLimit));
+    const commonBoundaryFails=series.every(item=>costFor(item.record,assumptions).fixedCost>0);
+    const infeasibleZone=commonLimit!==null && commonLimit<xMax ? `
+      <rect x="${x(shadeStart)}" y="${top}" width="${Math.max(0,width-right-x(shadeStart))}" height="${plotHeight}" fill="#fff3f1"/>
+      <text x="${x(shadeStart)+8}" y="${top+15}" fill="#b87970" font-size="10">目标${commonBoundaryFails?'≥':'>'}${commonLimit.toLocaleString('zh-CN',{maximumFractionDigits:2})}%不可达</text>
+      <line x1="${x(shadeStart)}" y1="${top}" x2="${x(shadeStart)}" y2="${top+plotHeight}" stroke="#cb928b" stroke-dasharray="4 4"/>` : '';
+    const labelAtRight=target>=xMax-10;
+    const currentTargetLine=`<line x1="${x(target)}" y1="${top}" x2="${x(target)}" y2="${top+plotHeight}" stroke="#72798b" stroke-width="1.5" stroke-dasharray="4 4"/><text x="${labelAtRight?x(target)-5:x(target)+5}" y="${top+13}" fill="#5c6172" font-size="10" text-anchor="${labelAtRight?'end':'start'}">目标 ${Math.round(target)}%</text>`;
+    const paths=series.map(item=>{
+      if(!item.points.length) return '';
+      const d=item.points.map((point,i)=>`${i?'L':'M'}${x(point.margin).toFixed(2)},${y(point.quantity).toFixed(2)}`).join(' ');
+      const targetQuantity=rawRequiredSales(item.record,targetMargin,assumptions);
+      const marker=targetQuantity===null?'':`<circle cx="${x(target)}" cy="${y(targetQuantity)}" r="5" fill="${item.color}" stroke="#fff" stroke-width="2"><title>${escapeHtml(item.record.label)}：${Math.ceil(targetQuantity-1e-9).toLocaleString('zh-CN')} 件</title></circle>`;
+      return `<path d="${d}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" ${item.dash?`stroke-dasharray="${item.dash}"`:''}/>${marker}`;
+    }).join('');
+
+    svg.innerHTML=`<title>${escapeHtml(activity.title)}目标活动贡献利润率销量曲线</title>
+      <desc>按活动到手价及各记录的单位可变成本、活动固定费用快照计算所需销量；当前假设曲线随本页输入更新。阴影区域表示所有显示记录都不能达标。</desc>
+      <defs><clipPath id="curvePlotClip"><rect x="${left}" y="${top}" width="${plotWidth}" height="${plotHeight}"/></clipPath></defs>
+      ${infeasibleZone}${yTicks.join('')}${xTicks}
+      <line x1="${left}" y1="${top+plotHeight}" x2="${width-right}" y2="${top+plotHeight}" stroke="#aeb3c0"/>
+      <line x1="${left}" y1="${top}" x2="${left}" y2="${top+plotHeight}" stroke="#aeb3c0"/>
+      <g clip-path="url(#curvePlotClip)">${currentTargetLine}${paths}</g>
+      <text x="${left+plotWidth/2}" y="${height-8}" fill="#5c6172" font-size="11" text-anchor="middle">目标活动贡献利润率</text>
+      <text x="18" y="${top+plotHeight/2}" fill="#5c6172" font-size="11" text-anchor="middle" transform="rotate(-90 18 ${top+plotHeight/2})">所需销量（件）</text>`;
+    legend.innerHTML=records.map((record,index)=>`
+      <label class="curve-legend-item">
+        <input type="checkbox" data-curve-toggle="${escapeHtml(record.id)}" ${curveVisibility[record.id]===false?'':'checked'} aria-label="显示或隐藏${escapeHtml(record.label)}">
+        <i class="curve-swatch" style="background:${curveColors[index%curveColors.length]}"></i>
+        <span>${escapeHtml(record.label)}</span>
+      </label>`).join('');
+    const plottedRecords=series.map(item=>item.record);
+    const identical=plottedRecords.length>1 && new Set(plottedRecords.map(record=>{
+      const price=recordPrices(record).extremeFinalPrice;
+      const costs=costFor(record,assumptions);
+      return `${price}|${costs.unitVariableCost}|${costs.fixedCost}`;
+    })).size===1;
+    const unavailable=plottedRecords.filter(record=>rawRequiredSales(record,targetMargin,assumptions)===null).length;
+    if(!plottedRecords.length){
+      note.textContent='当前没有显示任何曲线，请在图上方的图例中勾选测算记录。';
+    }else{
+      const limits=plottedRecords.map(record=>{
+        const price=recordPrices(record).extremeFinalPrice;
+        const costs=costFor(record,assumptions);
+        return price>0 ? (1-costs.unitVariableCost/price)*100 : null;
+      }).filter(value=>value!==null);
+      const lowLimit=Math.min(...limits),highLimit=Math.max(...limits);
+      const limitLabel=Math.abs(highLimit-lowLimit)<0.001
+        ? `约 ${Math.round(lowLimit)}%`
+        : `约 ${Math.round(lowLimit)}%–${Math.round(highLimit)}%`;
+      const limitText=`各曲线的单位贡献率上限为${limitLabel}。固定费用大于零时须低于上限；固定费用为零时可达到上限，所有正销量达标。`;
+      const unfeasibleText=unavailable ? `当前目标下有 ${unavailable} 条曲线无有限解。` : '';
+      const curveText=identical
+        ? '当前假设与记录的价格、成本相同，曲线重合；编辑当前假设可预览差异。'
+        : '虚线标出当前目标；当前假设随成本输入更新，已提交记录使用各自快照。';
+      note.textContent=`${unfeasibleText}${limitText} ${curveText}`;
+    }
+  }
+
+  /* ---------- 列选择器弹层 ---------- */
+  const colPop = document.getElementById('colPop');
+  function toggleColPop(tableKey, anchor){
+    if(openColPopFor.table===tableKey && colPop.classList.contains('open')){
+      closeColPop(); return;
+    }
+    openColPopFor.table = tableKey;
+    buildColPop(tableKey);
+    const r = anchor.getBoundingClientRect();
+    colPop.style.left = Math.min(r.left, window.innerWidth-440) + 'px';
+    colPop.style.top  = (r.bottom+6) + 'px';
+    colPop.classList.add('open');
+  }
+  function closeColPop(){
+    colPop.classList.remove('open');
+    openColPopFor.table = null;
+    document.querySelectorAll('.btn-col.on').forEach(b=>b.classList.remove('on'));
+  }
+  function buildColPop(tableKey){
+    const cols = D.columns[tableKey];
+    const sel = colState[tableKey];
+    const opts = cols.map(c=>`
+      <label><input type="checkbox" data-key="${c.key}" ${sel.has(c.key)?'checked':''}>
+        ${c.label}</label>`).join('');
+    colPop.innerHTML = `
+      <div class="pop-foot">
+        <button data-act="reset">恢复默认</button>
+        <button data-act="all">全选</button>
+        <button data-act="core">仅核心</button>
+        <span style="flex:1"></span>
+        <span class="ph" style="margin:0">共 ${cols.length} 列</span>
+      </div>
+      <div class="opts">${opts}</div>
+    `;
+    colPop.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+      cb.addEventListener('change',()=>{
+        if(cb.checked) colState[tableKey].add(cb.dataset.key);
+        else colState[tableKey].delete(cb.dataset.key);
+        renderDetail();
+        openColPopFor.table = tableKey;
+        buildColPop(tableKey);
+      });
+    });
+    colPop.querySelector('[data-act=reset]').onclick=()=>{
+      colState[tableKey] = new Set(cols.filter(c=>c.default!==false).map(c=>c.key));
+      renderDetail(); openColPopFor.table=tableKey; buildColPop(tableKey);
+    };
+    colPop.querySelector('[data-act=all]').onclick=()=>{
+      colState[tableKey] = new Set(cols.map(c=>c.key));
+      renderDetail(); openColPopFor.table=tableKey; buildColPop(tableKey);
+    };
+    colPop.querySelector('[data-act=core]').onclick=()=>{
+      colState[tableKey] = new Set(cols.filter(c=>c.default!==false).map(c=>c.key));
+      renderDetail(); openColPopFor.table=tableKey; buildColPop(tableKey);
+    };
+  }
+  document.addEventListener('click',(e)=>{
+    if(!colPop.contains(e.target) && !e.target.closest('.btn-col')) closeColPop();
+  });
+
+  /* ---------- 报告抽屉 ---------- */
+  const rightPanel = document.getElementById('rightPanel');
+  const reportDrawer = document.getElementById('reportDrawer');
+  const reportEdgeBtn = document.getElementById('reportEdgeBtn');
+  const drawerBackdrop = document.getElementById('drawerBackdrop');
+  const collapseBtn = document.getElementById('collapseBtn');
+  function setReportDrawerOpen(open){
+    rightPanel.classList.toggle('drawer-open', open);
+    reportDrawer.setAttribute('aria-hidden', String(!open));
+    drawerBackdrop.classList.toggle('is-visible', open);
+    drawerBackdrop.setAttribute('aria-hidden', String(!open));
+    reportEdgeBtn.setAttribute('aria-expanded', String(open));
+    reportEdgeBtn.setAttribute('aria-label', open ? '报告详情已打开' : '打开报告详情');
+    document.body.classList.toggle('drawer-lock', open);
+  }
+  reportEdgeBtn.addEventListener('click',()=>setReportDrawerOpen(true));
+  collapseBtn.addEventListener('click',()=>setReportDrawerOpen(false));
+  drawerBackdrop.addEventListener('click',()=>setReportDrawerOpen(false));
+  document.addEventListener('keydown',(event)=>{
+    if(event.key === 'Escape' && rightPanel.classList.contains('drawer-open')){
+      setReportDrawerOpen(false);
+    }
+  });
+
+  document.getElementById('calcAppendBtn').addEventListener('click',()=>{
+    calculateCurrentActivity('append');
+  });
+  document.getElementById('calcResetBtn').addEventListener('click',()=>{
+    calculateCurrentActivity('replace');
+  });
+
+  /* ---------- 初始化 ---------- */
+  initColState();
+  renderList();
+  renderDetail();
+})();
+</script>
+<script src="portal-nav.js"></script>
+</body>
+</html>

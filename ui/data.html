@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f3f7">
+  <title>数据底座 · PROYA 经营利润多智能体实时系统</title>
+  <link rel="stylesheet" href="portal.css">
+  <style>
+    :root {
+      --data-ready: #32765c;
+      --data-ready-soft: #edf6f1;
+      --data-watch: #96661c;
+      --data-watch-soft: #fff6e8;
+      --data-pending: #747b8d;
+      --data-pending-soft: #f0f1f5;
+      --data-border: #e7e8ee;
+    }
+    .data-main { width: min(100%, 1640px); padding: 35px clamp(18px, 3.6vw, 54px) 58px; }
+    .data-intro { max-width: none; margin-bottom: 21px; }
+    .data-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 22px; }
+    .data-intro .page-title { color: var(--portal-brand); font-size: clamp(28px, 2.8vw, 36px); }
+    .data-intro .page-lede { max-width: 930px; margin-top: 9px; color: var(--portal-muted); font-size: 14px; line-height: 1.72; letter-spacing: 0; }
+    .data-flow-panel { margin-top: 20px; padding: 16px 18px 15px; border: 1px solid var(--data-border); background: #fff; }
+    .data-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 13px; }
+    .data-section-head h2 { margin: 0; color: var(--portal-ink); font-size: 15px; font-weight: 700; }
+    .data-section-head p { margin: 5px 0 0; color: var(--portal-muted); font-size: 11px; line-height: 1.55; }
+    .data-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--data-border); }
+    .data-flow-stage { position: relative; min-width: 0; padding: 13px 20px 1px 0; }
+    .data-flow-stage:not(:last-child)::after { position: absolute; top: 27px; right: 8px; content: "›"; color: #b1b5c3; font-size: 22px; line-height: 1; }
+    .flow-order { display: inline-block; margin-bottom: 7px; color: #8e93a3; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .flow-title { display: block; color: var(--portal-ink); font-size: 12px; font-weight: 700; }
+    .flow-detail { display: block; min-height: 32px; margin-top: 4px; color: var(--portal-muted); font-size: 10px; line-height: 1.5; }
+    .flow-state { display: inline-block; margin-top: 7px; color: #7e8392; font-size: 10px; }
+    .data-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 14px 0; border: 1px solid var(--data-border); background: #fff; }
+    .data-stat { min-height: 92px; padding: 12px 16px; border-top: 2px solid #d8dcf5; border-right: 1px solid var(--data-border); }
+    .data-stat:last-child { border-right: 0; }
+    .data-stat:nth-child(1) { border-top-color: var(--portal-brand); }
+    .data-stat:nth-child(2) { border-top-color: #7b83d8; }
+    .data-stat:nth-child(3) { border-top-color: #d0a552; }
+    .data-stat:nth-child(4) { border-top-color: #a8adba; }
+    .data-stat-label { color: var(--portal-muted); font-size: 11px; }
+    .data-stat-value { margin-top: 5px; color: var(--portal-ink); font-size: 23px; line-height: 1.15; font-weight: 720; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .data-stat-note { margin-top: 5px; color: #9297a5; font-size: 10px; line-height: 1.4; }
+    .data-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(310px, .84fr); align-items: start; gap: 14px; }
+    .data-panel { min-width: 0; border: 1px solid var(--data-border); background: #fff; }
+    .data-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 12px; border-bottom: 1px solid var(--data-border); }
+    .data-panel-title { margin: 0; color: var(--portal-ink); font-size: 14px; font-weight: 700; }
+    .data-panel-subtitle { margin: 4px 0 0; color: #898e9c; font-size: 10px; line-height: 1.45; }
+    .filter-group { display: flex; flex: 0 0 auto; gap: 4px; }
+    .filter-button { min-height: 29px; padding: 0 8px; border: 1px solid transparent; background: transparent; color: var(--portal-muted); font: inherit; font-size: 10px; cursor: pointer; }
+    .filter-button:hover { background: #f7f8fc; }
+    .filter-button[aria-pressed="true"] { border-color: #dedff2; background: var(--portal-brand-soft); color: var(--portal-brand); font-weight: 700; }
+    .dataset-count { padding: 0 16px 8px; color: #969baa; font-size: 10px; }
+    .dataset-table-wrap { overflow-x: auto; }
+    .dataset-table { width: 100%; min-width: 760px; border-collapse: collapse; }
+    .dataset-table th, .dataset-table td { padding: 9px 11px; border-top: 1px solid #f0f1f6; text-align: left; vertical-align: top; font-size: 10px; line-height: 1.45; }
+    .dataset-table th { background: #fafbfd; color: #7c8191; font-weight: 650; white-space: nowrap; }
+    .dataset-table td { color: var(--portal-muted); }
+    .dataset-table td:first-child { min-width: 135px; color: var(--portal-ink); font-weight: 650; }
+    .dataset-table tbody tr:hover td { background: #fafbff; }
+    .dataset-table .scope-copy { display: block; max-width: 245px; color: #7f8492; font-weight: 400; }
+    .source-meta { display: block; max-width: 175px; color: #7f8492; }
+    .table-caption { display: block; margin-top: 2px; color: #a0a4af; font-size: 9px; }
+    .source-status { display: inline-flex; align-items: center; white-space: nowrap; padding: 3px 6px; font-size: 9px; font-weight: 700; }
+    .source-status.connected { background: var(--data-ready-soft); color: var(--data-ready); }
+    .source-status.missing { background: var(--data-pending-soft); color: #73798a; }
+    .quality-body { padding: 14px 15px 15px; }
+    .quality-note { margin: 0 0 13px; padding: 8px 9px; border-left: 2px solid #9aa0e1; background: #f7f7fd; color: #70758f; font-size: 10px; line-height: 1.55; }
+    .quality-metric { margin: 13px 0 15px; }
+    .quality-metric-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .quality-metric-name { color: var(--portal-muted); font-size: 11px; }
+    .quality-metric-value { color: var(--portal-ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .quality-meter { height: 6px; overflow: hidden; background: #f0f1f6; }
+    .quality-meter-fill { width: var(--score); height: 100%; background: #8189dc; }
+    .quality-metric:nth-of-type(4) .quality-meter-fill { background: #c1974d; }
+    .quality-metric-note { display: block; margin-top: 5px; color: #9a9eaa; font-size: 9px; }
+    .quality-alert-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 17px 0 5px; padding-top: 12px; border-top: 1px solid var(--data-border); color: var(--portal-ink); font-size: 11px; font-weight: 700; }
+    .quality-alert-heading span { color: #9b6a21; font-size: 9px; font-weight: 550; }
+    .quality-alert { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid #f2f3f7; }
+    .quality-alert:last-child { border-bottom: 0; }
+    .alert-mark { width: 6px; height: 6px; margin-top: 4px; border-radius: 50%; background: #c59a4e; }
+    .quality-alert.info .alert-mark { background: #8790d8; }
+    .quality-alert-title { color: #555b6b; font-size: 10px; font-weight: 650; }
+    .quality-alert-detail { margin-top: 3px; color: #8d92a0; font-size: 9px; line-height: 1.5; }
+    .agent-readiness { margin-top: 22px; }
+    .agent-readiness-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+    .agent-readiness-head h2 { margin: 0; color: var(--portal-ink); font-size: 15px; }
+    .agent-readiness-head p { margin: 0; color: #898e9c; font-size: 10px; }
+    .agent-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--data-border); background: #fff; }
+    .agent-card { display: block; min-width: 0; padding: 14px 15px; }
+    .agent-card + .agent-card { border-left: 1px solid var(--data-border); }
+    .agent-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .agent-name { color: var(--portal-ink); font-size: 12px; font-weight: 700; }
+    .agent-status { padding: 3px 6px; font-size: 9px; font-weight: 650; white-space: nowrap; }
+    .agent-status.partial { background: var(--data-ready-soft); color: var(--data-ready); }
+    .agent-status.pending { background: var(--data-watch-soft); color: var(--data-watch); }
+    .agent-ready-copy, .agent-gap-copy { margin: 9px 0 0; color: var(--portal-muted); font-size: 10px; line-height: 1.55; }
+    .agent-gap-copy { color: #8b6b3a; }
+    .agent-gap-copy strong { color: #77521d; font-weight: 650; }
+    .data-footnote { margin: 13px 0 0; color: #858b9b; font-size: 10px; line-height: 1.65; }
+    .data-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 17px; }
+    @media (max-width: 1120px) {
+      .data-dashboard-grid { grid-template-columns: minmax(0, 1.35fr) minmax(285px, .9fr); }
+      .data-table { min-width: 720px; }
+    }
+    @media (max-width: 900px) {
+      .data-dashboard-grid { grid-template-columns: 1fr; }
+      .quality-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+      .quality-note, .quality-alert-heading, .quality-alert-list { grid-column: 1 / -1; }
+      .quality-metric { margin: 8px 0 12px; }
+    }
+    @media (max-width: 650px) {
+      .data-main { padding: 27px 14px 40px; }
+      .data-title-row { flex-direction: column; gap: 10px; }
+      .data-intro .page-lede { font-size: 13px; }
+      .data-flow-panel { padding: 13px 12px; }
+      .data-section-head { flex-direction: column; gap: 9px; }
+      .data-flow { grid-template-columns: 1fr; padding-left: 2px; }
+      .data-flow-stage { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 8px; padding: 10px 0; border-top: 1px solid #f0f1f6; }
+      .data-flow-stage:not(:last-child)::after { top: auto; right: auto; bottom: -11px; left: 4px; z-index: 1; content: "⌄"; font-size: 17px; }
+      .flow-order { grid-row: 1 / span 3; margin: 0; padding-top: 2px; }
+      .flow-detail { min-height: 0; }
+      .flow-state { margin-top: 3px; }
+      .data-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .data-stat { min-height: 82px; padding: 10px 12px; }
+      .data-stat:nth-child(2) { border-right: 0; }
+      .data-stat:nth-child(n+3) { border-top-width: 1px; }
+      .data-stat-value { font-size: 21px; }
+      .data-panel-head { align-items: flex-start; flex-direction: column; padding: 13px 12px 10px; }
+      .filter-group { flex-wrap: wrap; }
+      .quality-body { display: block; padding: 12px; }
+      .quality-metric { margin: 12px 0; }
+      .agent-readiness-head { align-items: flex-start; flex-direction: column; gap: 5px; }
+      .agent-grid { grid-template-columns: 1fr; }
+      .agent-card + .agent-card { border-left: 0; border-top: 1px solid var(--data-border); }
+      .agent-card { padding: 13px; }
+    }
+  </style>
+</head>
+<body data-page="data">
+  <div id="portalNavMount"></div>
+  <main class="page-main data-main">
+    <header class="page-intro data-intro">
+      <p class="page-breadcrumb"><a href="index.html">首页</a>　/　数据</p>
+      <div class="data-title-row">
+        <div>
+          <h1 class="page-title">数据底座</h1>
+          <p class="page-lede">各模块共享同一组经营数据，支撑测算、决策、实时监控和反馈迭代。当前活动、商品、玩法和价格策略结果已接入；销量、库存、费用结算与执行回流仍是闭环的主要缺口。</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="data-flow-panel" aria-labelledby="flow-heading">
+      <div class="data-section-head">
+        <div><h2 id="flow-heading">从业务数据到经营闭环</h2><p>数据经同步、校验后，支撑测算、决策、实时监控和反馈迭代；经营结果回流成为下一轮输入。</p></div>
+      </div>
+      <ol class="data-flow" id="dataFlow" aria-label="数据流转路径"></ol>
+    </section>
+
+    <section class="data-stats" id="dataStats" aria-label="数据覆盖与质量摘要"></section>
+
+    <div class="data-dashboard-grid">
+      <section class="data-panel" aria-labelledby="datasets-heading">
+        <div class="data-panel-head">
+          <div><h2 class="data-panel-title" id="datasets-heading">数据域与更新状态</h2><p class="data-panel-subtitle">绿色表示当前已接入的数据域；灰色表示仍待接入的数据源。</p></div>
+          <div class="filter-group" role="group" aria-label="筛选数据域">
+            <button class="filter-button" type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button class="filter-button" type="button" data-filter="connected" aria-pressed="false">已接入</button>
+            <button class="filter-button" type="button" data-filter="missing" aria-pressed="false">待接入</button>
+          </div>
+        </div>
+        <div class="dataset-count" id="datasetCount" aria-live="polite">共 9 个数据域</div>
+        <div class="dataset-table-wrap" tabindex="0" aria-label="数据域清单，可横向滚动">
+          <table class="dataset-table">
+            <thead><tr><th scope="col">数据域</th><th scope="col">覆盖内容</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">更新节奏</th><th scope="col">最近更新</th></tr></thead>
+            <tbody id="datasetRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="data-panel" aria-labelledby="quality-heading">
+        <div class="data-panel-head"><div><h2 class="data-panel-title" id="quality-heading">数据质量画像</h2><p class="data-panel-subtitle">完整性、唯一性、一致性与时效性</p></div><span class="source-status connected">综合评分</span></div>
+        <div class="quality-body">
+          <p class="quality-note">按字段规范、主键关系、跨表口径及刷新 SLA 进行周期监测。</p>
+          <div id="qualityMetrics"></div>
+          <div class="quality-alert-heading"><span>建议关注</span><span id="alertCount">3 项待处理</span></div>
+          <div class="quality-alert-list" id="qualityAlerts"></div>
+        </div>
+      </aside>
+    </div>
+
+    <section class="agent-readiness" aria-labelledby="agent-readiness-heading">
+      <div class="agent-readiness-head"><h2 id="agent-readiness-heading">数据对下游 Agent 的支撑程度</h2><p>进入模块查看当前运行状态。</p></div>
+      <div class="agent-grid" id="agentReadiness"></div>
+    </section>
+
+    <div class="data-actions">
+      <a class="page-action" >查看测算 Agent</a>
+      <a class="page-action" >查看决策 Agent</a>
+      <a class="page-action" >查看实时监控和反馈迭代</a>
+    </div>
+  </main>
+  <script src="portal-nav.js"></script>
+  <script src="data.js"></script>
+  <script src="data-dashboard.js"></script>
+</body>
+</html>
