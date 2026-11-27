@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "销售分析 · PROYA", template: "%s · PROYA" },
-  description: "珀莱雅营销分析工作台的销售分析、促销预测与经营问答演示。",
+  description: "珀莱雅经营决策工作台，提供销售分析、促销预测、利润测算与决策 Agent。",
   other: { "page-type": "software", "site-kind": "software" },
 };
 

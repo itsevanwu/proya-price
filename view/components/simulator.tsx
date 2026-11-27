@@ -205,10 +205,10 @@ function ProductPrices({ codes, rates, onEdit, onRemove }: {
   );
 }
 
-export function Simulator({ presets }: { presets: SimulationResult[] }) {
+export function Simulator({ presets, initialPlan }: { presets: SimulationResult[]; initialPlan?: string }) {
   const [isCustom, setIsCustom] = useState(false);
   const [presetRuns, setPresetRuns] = useState(() => presets.map((result) => ({ result, draft: makeDraft(result) })));
-  const [referenceDraft, setReferenceDraft] = useState(() => makeDraft(presets[0]));
+  const [referenceDraft, setReferenceDraft] = useState(() => makeDraft(presets.find((r) => r.input.plan_id === initialPlan) ?? presets[0]));
   const [customDraft, setCustomDraft] = useState(() => ({
     ...makeDraft(presets[0]), plan_id: "CUSTOM", plan_name: "", scope: "", fixed_cost: "0",
   }));

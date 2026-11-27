@@ -1,13 +1,14 @@
 "use client";
 
-import { LayoutDashboard, MessagesSquare, SlidersHorizontal } from "lucide-react";
+import { Bot, Calculator, LayoutDashboard, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const destinations = [
   { href: "/", label: "销售分析", icon: LayoutDashboard },
   { href: "/simulation", label: "促销预测", icon: SlidersHorizontal },
-  { href: "/assistant", label: "经营问答", icon: MessagesSquare },
+  { href: "/margin", label: "利润测算", icon: Calculator },
+  { href: "/agent", label: "决策 Agent", icon: Bot },
 ];
 
 export function Header() {
@@ -15,8 +16,8 @@ export function Header() {
   return (
     <header className="masthead">
       <div className="masthead-inner">
-        <Link href="/" className="wordmark" aria-label="PROYA 营销分析工作台首页">
-          <b>PROYA</b><span>营销分析工作台</span>
+        <Link href="/" className="wordmark" aria-label="PROYA 经营决策工作台首页">
+          <b>PROYA</b><span>经营决策工作台</span>
         </Link>
         <nav aria-label="主导航">
           {destinations.map(({ href, label, icon: Icon }) => (

@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { POST as chat } from "../app/api/chat/route";
 import { POST as simulateRequest } from "../app/api/simulate/route";
-import { respond } from "../lib/assistant";
-import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
 import { parsePlan, planCsv, referenceWindow, reportPresets, type BusinessPlan, type ModelPlan } from "../lib/plan";
 import { demoSkus } from "../lib/products";
@@ -230,23 +227,4 @@ test("方案接口验证输入并返回与正式输出对应的三类数据", as
   const request = (value: unknown) => simulateRequest(jsonRequest("simulate", value));
   assert.equal((await request({ ...defaultPlan, fixed_cost: -1 })).status, 400);
   assert.equal((await request({ ...defaultPlan, scope: "未知产品" })).status, 422);
-});
-
-test("推荐问题均返回对应主题和依据；支持主题追问与未识别问题", () => {
-  for (const { id, question } of questions) {
-    assert.equal(respond(question).topic, id);
-    assert.ok(respond(question, id).source);
-  }
-  assert.equal(respond("为什么？", undefined, "checks").topic, "checks");
-  assert.equal(respond("怎么看促销预测？").topic, "simulation");
-  assert.equal(respond("今天杭州天气如何？").topic, null);
-});
-
-test("问答接口拒绝空问题和无效推荐项", async () => {
-  const response = await chat(jsonRequest("chat", { message: "展开说说", previousTopic: "fit" }));
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).topic, "fit");
-  for (const body of [{ message: "   " }, { message: "你好", questionId: "missing" }, { message: "字".repeat(301) }]) {
-    assert.equal((await chat(jsonRequest("chat", body))).status, 400);
-  }
 });
