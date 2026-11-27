@@ -1,4 +1,4 @@
-import { isBusiness, matchingReportPlan, modelFields, referenceWindow, type Depth, type Plan, type Treatment } from "./plan";
+import { isBusiness, matchingReportPlan, modelFields, referenceWindow, type Depth, type Plan, type Pricing, type ProductPlan, type Treatment } from "./plan";
 import { scopeTokens } from "./products";
 import { reportResults } from "./report-simulation-results";
 import { dates, demoDraws, historicalFeatures, historicalPath, lagDays, logEffect, makeFeatures, observedUnits, panel, passThrough, profiles, zeroDepth } from "./synthetic-scenario-panel";
@@ -37,8 +37,8 @@ type Implied = {
 };
 
 type ScanRow = Summary & Implied & { plan_id: string; scan: "peak_price_ratio" | "x_price"; value: number; extrapolated: boolean };
-export type SimulationResult = {
-  input: Plan;
+export type SimulationResult<T extends Plan | ProductPlan = Plan> = {
+  input: T;
   source: "report" | "demo";
   pending_plan_sim: Summary & Implied & { plan_id: string; plan_name: string; scope: string; start: string; end: string; n_units: number; std_price_ratio: number | null; peak_price_ratio: number | null };
   pending_plan_extrapolation: Extrapolation[];
@@ -68,9 +68,10 @@ function subjectUnits(scope: string): number[] {
   );
 }
 
-function replacePath(units: number[], start: number, end: number, plan?: Plan): Depth[][] {
+function replacePath(units: number[], start: number, end: number, prices?: ReadonlyMap<number, Pricing>): Depth[][] {
   return historicalPath.map((row, unit) => {
     if (!units.includes(unit)) return row;
+    const plan = prices?.get(unit);
     const next = row.slice();
     for (let day = start; day <= end; day += 1) {
       if (plan && isBusiness(plan)) {
@@ -114,13 +115,13 @@ function highest(path: Depth[][], unit: number, key: Treatment, start: number, e
   return Math.max(...path[unit].slice(start, end + 1).map((day) => day[key]));
 }
 
-function extrapolation(plan: Plan, path: Depth[][], units: number[], start: number, end: number): Extrapolation[] {
+function extrapolation(planId: string, path: Depth[][], units: number[], start: number, end: number): Extrapolation[] {
   return modelFields.flatMap(({ key }) => units.flatMap((unit) => {
     const value = highest(path, unit, key, start, end);
     const { max, p95 } = stats[unit][key];
     if (value <= p95) return [];
     return [{
-      plan_id: plan.plan_id, variable: key, unit: `${profiles[unit].skuName} · ${profiles[unit].code}`, plan: value, hist_max: max, hist_p95: p95,
+      plan_id: planId, variable: key, unit: `${profiles[unit].skuName} · ${profiles[unit].code}`, plan: value, hist_max: max, hist_p95: p95,
       level: value > max ? "超出历史最大值，结论不可靠" : "接近历史上限，样本少",
     }];
   }));
@@ -199,25 +200,45 @@ export function simulate(plan: Plan): SimulationResult | null {
     };
   }
   const units = subjectUnits(plan.scope);
+  const prices = new Map(units.map((unit) => [unit, plan]));
+  return forecast(plan, prices, units, plan);
+}
+
+export function simulateProductPlan(plan: ProductPlan): SimulationResult<ProductPlan> | null {
+  const prices = new Map<number, Pricing>();
+  for (const { code, pricing } of plan.product_prices) {
+    const index = profiles.findIndex((profile) => profile.code === code);
+    if (index < 0 || prices.has(index)) return null;
+    prices.set(index, pricing);
+  }
+  const scanUnit = profiles.findIndex(({ code }) => code === plan.scan_code);
+  const scanPrice = prices.get(scanUnit);
+  return scanPrice ? forecast(plan, prices, [scanUnit], scanPrice) : null;
+}
+
+function forecast<T extends Plan | ProductPlan>(plan: T, prices: ReadonlyMap<number, Pricing>, scanUnits: number[], scanPrice: Pricing): SimulationResult<T> | null {
+  const units = [...prices.keys()];
   const reference = referenceWindow(plan.start, plan.end);
   if (!units.length || !reference) return null;
   const start = dates.indexOf(reference.start);
   const end = dates.indexOf(reference.end);
 
   const evaluate = evaluator(units, start, end);
-  const draft = replacePath(units, start, end, plan);
-  const business = isBusiness(plan);
+  const draft = replacePath(units, start, end, prices);
+  const business = isBusiness(scanPrice);
   const swept = business ? "x_order" : "x_price";
-  const max = Math.max(...units.map((unit) => stats[unit][swept].max));
+  const max = Math.max(...scanUnits.map((unit) => stats[unit][swept].max));
   const depth_scan = Array.from({ length: 11 }, (_, index): ScanRow => {
     const depth = business ? index / 50 : index / 40;
     const scan = business ? "peak_price_ratio" : "x_price";
-    const value = business ? plan.std_price_ratio - depth : depth;
-    const edited = business ? { ...plan, peak_price_ratio: value } : { ...plan, x_price: value };
-    const path = replacePath(units, start, end, edited);
+    const value = business ? scanPrice.std_price_ratio - depth : depth;
+    const edited = business ? { ...scanPrice, peak_price_ratio: value } : { ...scanPrice, x_price: value };
+    const scanPrices = new Map(prices);
+    for (const unit of scanUnits) scanPrices.set(unit, edited);
+    const path = replacePath(units, start, end, scanPrices);
     return {
       plan_id: plan.plan_id, scan, value: Number(value.toFixed(3)),
-      extrapolated: (business ? Math.max(...units.map((unit) => highest(path, unit, swept, start, end))) : depth) > max,
+      extrapolated: (business ? Math.max(...scanUnits.map((unit) => highest(path, unit, swept, start, end))) : depth) > max,
       ...implied(path, units, start, end), ...evaluate(path, plan.fixed_cost),
     };
   });
@@ -227,10 +248,11 @@ export function simulate(plan: Plan): SimulationResult | null {
     source: "demo",
     pending_plan_sim: {
       plan_id: plan.plan_id, plan_name: plan.plan_name, scope: plan.scope, ...reference, n_units: units.length,
-      std_price_ratio: business ? plan.std_price_ratio : null, peak_price_ratio: business ? plan.peak_price_ratio : null,
+      std_price_ratio: "std_price_ratio" in plan ? plan.std_price_ratio : null,
+      peak_price_ratio: "peak_price_ratio" in plan ? plan.peak_price_ratio : null,
       ...implied(draft, units, start, end), ...evaluate(draft, plan.fixed_cost),
     },
-    pending_plan_extrapolation: extrapolation(plan, draft, units, start, end),
+    pending_plan_extrapolation: extrapolation(plan.plan_id, draft, units, start, end),
     depth_scan,
   };
 }

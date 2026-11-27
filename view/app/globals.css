@@ -156,7 +156,7 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .parameter-panel fieldset { min-width: 0; border: 0; margin: 0; padding: 0 20px 20px; }
 .field-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 700; }
 .plan-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; }
-.plan-fields > :is(.plan-source-switch, .date-bounds, .run-button, .inline-note) { grid-column: 1 / -1; }
+.plan-fields > :is(.plan-source-switch, .date-bounds, .run-button, .inline-note, .product-prices) { grid-column: 1 / -1; }
 .plan-field { min-width: 0; }
 .parameter-panel :is(input, select) { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--white); color: var(--ink); font-size: 13px; }
 .plan-field small, .date-bounds { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
@@ -171,6 +171,15 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .number-unit span { flex: 0 0 15px; color: var(--muted); font-size: 12px; }
 .plan-fields .run-button { margin-top: 2px; justify-self: end; justify-content: flex-start; width: min(100%, 180px); min-height: 44px; }
 .plan-fields .inline-note { margin-top: 0; }
+.product-prices { padding-top: 12px; border-top: 1px solid var(--rule); }
+.product-prices h3 { margin: 0; font-size: 14px; }
+.product-prices p { margin: 3px 0 9px; color: var(--muted); font-size: 12px; }
+.product-price-row { display: grid; grid-template-columns: minmax(130px, 1.2fr) repeat(3, minmax(0, 1fr)) 40px; align-items: end; gap: 8px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.product-price-row + .product-price-row { margin-top: 6px; }
+.product-price-name { align-self: center; min-width: 0; overflow-wrap: anywhere; }
+.product-price-name small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.product-price-row .field-label { min-height: 2.8em; margin-bottom: 3px; display: flex; align-items: end; font-size: 12px; line-height: 1.4; }
+.product-remove { width: 40px; padding: 0; }
 .inline-note { display: flex; align-items: flex-start; gap: 7px; padding: 8px 10px; margin-top: 10px; border-radius: 6px; font-size: 12px; }
 .inline-note.warning { background: #fbf1dd; color: var(--warning); }
 .forecast-table { min-width: 1120px; }
@@ -178,6 +187,7 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .forecast-table :is(th, td):is(:first-child, :last-child) { padding-inline: 14px; }
 .forecast-table thead th { white-space: normal; }
 .forecast-table thead small { display: block; font-size: 11px; font-weight: 400; }
+.forecast-table tbody small { display: block; color: var(--muted); font-size: 11px; }
 .forecast-table :is(.forecast-name, .forecast-scope) { white-space: normal; overflow-wrap: anywhere; }
 .forecast-name { width: 14%; }
 .forecast-scope { width: 8%; }
@@ -186,6 +196,7 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .scan-chart:only-child { grid-column: 1 / -1; }
 .panel-header.scan-heading { padding: 0 0 10px; align-items: center; }
 .scan-heading .legend { color: var(--muted); font-size: 11px; }
+.scan-heading .dropdown { min-width: 165px; }
 .legend .scan-flag-key { width: 8px; height: 8px; border: 1px solid #a16827; border-radius: 50%; }
 .scan-chart h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .scan-axis-label { margin: -3px 14px 11px; color: var(--muted); text-align: right; font-size: 11px; }
@@ -299,6 +310,11 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .number-unit { flex-basis: 89px; }
   .plan-identity-grid { grid-template-columns: minmax(0, 1fr); }
   .plan-fields .run-button { width: 100%; }
+  .product-price-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+  .product-price-name { grid-column: 1 / 3; }
+  .product-price-row .product-remove { grid-column: 3; grid-row: 1; justify-self: end; }
+  .product-price-row .number-unit { gap: 3px; }
+  .product-price-row .number-unit span { flex-basis: auto; }
   .chat-grid { grid-template-columns: minmax(0, 1fr); }
   .prompt-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 7px; margin-inline: 10px; }
   .prompt-list button { grid-template-columns: minmax(0, 1fr) auto; min-height: 65px; gap: 3px; }
@@ -350,11 +366,7 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 [aria-selected="true"] > .dropdown-checkbox { border-color: var(--teal); }
 .dropdown-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding: 5px 5px 0; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
 .dropdown-footer .button { min-height: 33px; }
-.sku-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; padding: 0; list-style: none; }
-.sku-chips button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid #cde3de; border-radius: 5px; background: var(--teal-soft); color: var(--teal-dark); font: 600 11px/1.4 var(--font); font-variant-numeric: tabular-nums; }
-.sku-chips button:hover { border-color: #88b5ad; }
 
 @media (max-width: 600px) {
   .plan-source-switch button, .dropdown-footer .button { min-height: 44px; }
-  .sku-chips button { min-height: 34px; }
 }

@@ -1,4 +1,5 @@
 import { model } from "./demo-data";
+import { demoSkus } from "./products";
 
 export const planHistory = { start: model.trainStart, end: model.trainEnd };
 export const modelFields = [
@@ -10,9 +11,12 @@ export const modelFields = [
 export type Treatment = (typeof modelFields)[number]["key"];
 export type Depth = Record<Treatment, number>;
 type PlanMeta = { plan_id: string; plan_name: string; scope: string; start: string; end: string; fixed_cost: number };
-export type BusinessPlan = PlanMeta & { std_price_ratio: number; peak_price_ratio: number; gift_ratio?: number };
+type BusinessPricing = { std_price_ratio: number; peak_price_ratio: number; gift_ratio?: number };
+export type Pricing = BusinessPricing | Depth;
+export type BusinessPlan = PlanMeta & BusinessPricing;
 export type ModelPlan = PlanMeta & Depth;
 export type Plan = BusinessPlan | ModelPlan;
+export type ProductPlan = PlanMeta & { product_prices: { code: string; pricing: Pricing }[]; scan_code: string };
 
 export const reportPresets = {
   P1: { plan_id: "P1", plan_name: "红宝石精华 618 · 75 折 / 68 折", scope: "红宝石精华", start: "2025-06-01", end: "2025-06-03", std_price_ratio: 0.75, peak_price_ratio: 0.68, fixed_cost: 0 },
@@ -24,7 +28,7 @@ export const reportPresets = {
 export type ReportPlanId = keyof typeof reportPresets;
 export const reportDataEnd = "2026-09-30";
 
-export const isBusiness = (plan: Plan): plan is BusinessPlan => "std_price_ratio" in plan;
+export const isBusiness = (pricing: Pricing): pricing is BusinessPricing => "std_price_ratio" in pricing;
 
 export function matchingReportPlan(plan: Plan) {
   for (const example of Object.values(reportPresets)) {
@@ -77,10 +81,8 @@ function between(value: unknown, min: number, max: number): value is number {
 
 export type ParsedPlan = { plan: Plan } | { error: string };
 
-export function parsePlan(value: unknown): ParsedPlan {
-  if (typeof value !== "object" || value === null) return { error: "请输入方案参数。" };
-  const fields = value as Record<string, unknown>;
-  const { plan_id, plan_name, scope, start, end, fixed_cost = 0, std_price_ratio: std, peak_price_ratio: peak, gift_ratio: gift } = fields;
+function parseMeta(fields: Record<string, unknown>): PlanMeta | { error: string } {
+  const { plan_id, plan_name, scope, start, end, fixed_cost = 0 } = fields;
 
   if (typeof plan_id !== "string" || !plan_id.trim() || plan_id.length > 40 || typeof plan_name !== "string" || !plan_name.trim() || plan_name.length > 100) {
     return { error: "请填写方案名称。" };
@@ -91,11 +93,15 @@ export function parsePlan(value: unknown): ParsedPlan {
   if (!referenceWindow(start, end)) return { error: "当前日期范围无法预测，请尝试缩短活动时间。" };
   if (!between(fixed_cost, 0, Number.MAX_SAFE_INTEGER)) return { error: "固定投入须为非负金额，未设置时填 0。" };
 
-  const meta = { plan_id: plan_id.trim(), plan_name: plan_name.trim(), scope: scope.trim(), start, end, fixed_cost };
-  if (std != null || peak != null || gift != null) {
+  return { plan_id: plan_id.trim(), plan_name: plan_name.trim(), scope: scope.trim(), start, end, fixed_cost };
+}
+
+function parsePricing(fields: Record<string, unknown>, requireBusiness = false): Pricing | { error: string } {
+  const { std_price_ratio: std, peak_price_ratio: peak, gift_ratio: gift } = fields;
+  if (requireBusiness || std != null || peak != null || gift != null) {
     if (!between(std, 0, 1) || !between(peak, 0, std)) return { error: "请填写两种到手价，各为零售价的 0% 至 100%。叠券后的价格要低于或等于叠券前的价格。" };
     if (gift != null && !between(gift, 0, 1)) return { error: "赠品成本率须介于 0% 和 100%，留空表示常态水平。" };
-    return { plan: { ...meta, std_price_ratio: std, peak_price_ratio: peak, ...(gift == null ? {} : { gift_ratio: gift }) } };
+    return { std_price_ratio: std, peak_price_ratio: peak, ...(gift == null ? {} : { gift_ratio: gift }) };
   }
 
   const x_price = fields.x_price ?? 0;
@@ -104,7 +110,44 @@ export function parsePlan(value: unknown): ParsedPlan {
   if (!between(x_price, -1, 1) || !between(x_order, -1, 1) || !between(x_gift, -1, 1)) {
     return { error: "比日常多出的优惠请填 −100 到 100 点。比日常少时填负数。" };
   }
-  return { plan: { ...meta, x_price, x_order, x_gift } };
+  return { x_price, x_order, x_gift };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parsePlan(value: unknown): ParsedPlan {
+  if (!isRecord(value)) return { error: "请输入方案参数。" };
+  const meta = parseMeta(value);
+  if ("error" in meta) return meta;
+  const pricing = parsePricing(value);
+  return "error" in pricing ? pricing : { plan: { ...meta, ...pricing } };
+}
+
+export function hasProductPrices(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && "product_prices" in value;
+}
+
+export function parseProductPlan(fields: Record<string, unknown>): { plan: ProductPlan } | { error: string } {
+  const { product_prices: prices, scan_code } = fields;
+  if (!Array.isArray(prices) || !prices.length) return { error: "请选择参加活动的商品。" };
+  const codes = new Set<string>();
+  const product_prices: ProductPlan["product_prices"] = [];
+  for (const item of prices) {
+    if (!isRecord(item) || typeof item.code !== "string" || !isRecord(item.pricing)) return { error: "请填写每件商品的优惠。" };
+    const sku = demoSkus.find(({ code }) => code === item.code);
+    if (!sku) return { error: `未找到商品 ${item.code}，请重新选择。` };
+    if (codes.has(sku.code)) return { error: `商品 ${sku.code} 重复，请每件商品只填写一组优惠。` };
+    const pricing = parsePricing(item.pricing, "std_price_ratio" in item.pricing || "peak_price_ratio" in item.pricing);
+    if ("error" in pricing) return { error: `${sku.skuName}（${sku.code}）的优惠有误。${pricing.error}` };
+    codes.add(sku.code);
+    product_prices.push({ code: sku.code, pricing });
+  }
+  if (scan_code !== undefined && (typeof scan_code !== "string" || !codes.has(scan_code))) return { error: "请选择参加活动的商品进行力度扫描。" };
+  const meta = parseMeta({ ...fields, scope: [...codes].join("、") });
+  if ("error" in meta) return meta;
+  return { plan: { ...meta, product_prices, scan_code: scan_code ?? product_prices[0].code } };
 }
 
 export function planCsv(plan: Plan): string {

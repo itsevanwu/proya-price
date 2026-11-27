@@ -70,6 +70,53 @@ test("自定义方案可按 10 码区分同名商品，并能合并多个编码"
   assert.equal((await allCodes.json()).pending_plan_sim.n_units, 24);
 });
 
+test("同场商品各用自己的价格，切换扫描商品时合计方案与固定费用保持一致", async () => {
+  const [first, second] = demoSkus.filter(({ id }) => id === "double").map(({ code }) => code);
+  const [plan_id, plan_name] = ["CUSTOM", "分别定价的双抗活动"];
+  const { start, end, fixed_cost } = defaultPlan;
+  const prices = [
+    { code: first, pricing: { std_price_ratio: 0.78, peak_price_ratio: 0.70 } },
+    { code: second, pricing: { std_price_ratio: 0.68, peak_price_ratio: 0.56 } },
+  ];
+  const campaign = { plan_id, plan_name, start, end, fixed_cost, product_prices: prices };
+  const run = async (body: object) => {
+    const response = await simulateRequest(jsonRequest("simulate", body));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const result = await run(campaign);
+  const summary = result.pending_plan_sim;
+  assert.deepEqual(result.input.product_prices, prices);
+  assert.equal(result.input.scan_code, first);
+  assert.equal(summary.n_units, 2);
+  assert.equal(summary.fixed_cost, fixed_cost);
+  assert.ok(Math.abs(summary.implied_std_price_ratio - 0.73) < 1e-12);
+  assert.ok(Math.abs(summary.implied_peak_price_ratio - 0.63) < 1e-12);
+  assert.equal(result.depth_scan[0].value, 0.78);
+  assert.ok(Math.abs(result.depth_scan.find(({ value }: { value: number }) => value === 0.7).incr_profit_mean - summary.incr_profit_mean) < 1e-8);
+
+  const switched = await run({ ...campaign, scan_code: second });
+  assert.deepEqual(switched.pending_plan_sim, summary);
+  assert.equal(switched.depth_scan[0].value, 0.68);
+  assert.ok(Math.abs(switched.depth_scan.find(({ value }: { value: number }) => value === 0.56).incr_profit_mean - summary.incr_profit_mean) < 1e-8);
+
+  const sharedPrices = await run({ ...campaign, product_prices: [prices[0], { ...prices[1], pricing: prices[0].pricing }] });
+  const oldPlan = simulate({ ...defaultPlan, ...prices[0].pricing, plan_id, plan_name, scope: `${first}、${second}` })!;
+  assert.equal(sharedPrices.pending_plan_sim.incr_profit_mean, oldPlan.pending_plan_sim.incr_profit_mean);
+  assert.notEqual(sharedPrices.pending_plan_sim.incr_profit_mean, summary.incr_profit_mean);
+
+  const withoutFee = await run({ ...campaign, fixed_cost: 0 });
+  assert.ok(Math.abs(withoutFee.pending_plan_sim.incr_profit_mean - summary.incr_profit_mean - fixed_cost) < 1e-8);
+  for (const body of [
+    { ...campaign, scan_code: "9999999999" },
+    { ...campaign, product_prices: [prices[0], prices[0]] },
+    { ...campaign, product_prices: [{ ...prices[0], pricing: { std_price_ratio: null, peak_price_ratio: null } }] },
+    { ...campaign, product_prices: [{ ...prices[0], code: "9999999999" }] },
+  ]) {
+    assert.equal((await simulateRequest(jsonRequest("simulate", body))).status, 400);
+  }
+});
+
 test("P1 至 P4 使用报告原始结果，含利润区间、曲线及优惠提示", async () => {
   const expected = [
     { units: 2268, profit: 490503, low: 377332 },
