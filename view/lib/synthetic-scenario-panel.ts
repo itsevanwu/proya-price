@@ -1,5 +1,5 @@
 import { planHistory, type Depth } from "./plan";
-import { products } from "./products";
+import { demoSkus } from "./products";
 
 const daysInMs = 86_400_000;
 const start = Date.parse(planHistory.start);
@@ -7,7 +7,7 @@ export const dates = Array.from({ length: (Date.parse(planHistory.end) - start) 
   new Date(start + day * daysInMs).toISOString().slice(0, 10),
 );
 
-export const profiles = products.map((product) => ({
+export const profiles = demoSkus.map((product) => ({
   ...product, unit: product.name, paid: product.id === "ruby" ? product.std : product.std + 0.01,
 }));
 

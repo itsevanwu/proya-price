@@ -5,7 +5,8 @@ import { POST as simulateRequest } from "../app/api/simulate/route";
 import { respond } from "../lib/assistant";
 import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
-import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, referenceWindow, reportPresets, type ModelPlan } from "../lib/plan";
+import { parsePlan, planCsv, referenceWindow, reportPresets, type BusinessPlan, type ModelPlan } from "../lib/plan";
+import { demoSkus } from "../lib/products";
 import { simulate } from "../lib/simulation";
 
 function jsonRequest(endpoint: string, body: unknown) {
@@ -28,27 +29,45 @@ test("合成全店销量为各单元之和，回测始终在训练截止日之�
   assert.ok(all.fixedMetrics.wape > all.trainingMetrics.wape);
 });
 
+const defaultPlan: BusinessPlan = { plan_id: "D1", plan_name: "双抗 618 促销方案", scope: "双抗精华", start: "2025-06-12", end: "2025-06-20", std_price_ratio: 0.75, peak_price_ratio: 0.67, fixed_cost: 48_000 };
+const deeperCouponPlan = { ...defaultPlan, plan_id: "D4", peak_price_ratio: 0.57 };
 const modelPlan: ModelPlan = { plan_id: "M1", plan_name: "模型口径", scope: "双抗精华、红宝石面霜", start: defaultPlan.start, end: defaultPlan.end, fixed_cost: 18_000, x_price: 0, x_order: 0, x_gift: 0 };
 
 test("历史窗口、系列关键词和两阶段价格均使用方案输入口径", () => {
   const result = simulate(defaultPlan)!;
-  assert.equal(result.pending_plan_sim.n_units, 1);
+  assert.equal(result.pending_plan_sim.n_units, 2);
   assert.equal(result.pending_plan_sim.start, defaultPlan.start);
   assert.equal(result.pending_plan_sim.implied_std_price_ratio, defaultPlan.std_price_ratio);
   assert.ok(Math.abs(result.pending_plan_sim.implied_peak_price_ratio - defaultPlan.peak_price_ratio) < 1e-12);
   assert.equal(result.pending_plan_sim.avg_x_gift, 0);
   assert.ok(simulate({ ...defaultPlan, gift_ratio: 0 })!.pending_plan_sim.avg_x_gift < 0);
-  assert.equal(simulate(modelPlan)!.pending_plan_sim.n_units, 2);
-  assert.equal(simulate({ ...defaultPlan, scope: "ALL" })!.pending_plan_sim.n_units, 12);
+  assert.equal(simulate(modelPlan)!.pending_plan_sim.n_units, 4);
+  assert.equal(simulate({ ...defaultPlan, scope: "ALL" })!.pending_plan_sim.n_units, demoSkus.length);
   assert.equal(simulate({ ...defaultPlan, scope: "未知产品" }), null);
 });
 
-test("每套参考活动都能选到商品并试算", () => {
-  assert.equal(new Set(presets.map((plan) => plan.plan_id)).size, 12);
-  for (const plan of presets) {
-    assert.ok("plan" in parsePlan(plan));
-    assert.ok(simulate(plan)!.pending_plan_sim.n_units > 0);
-  }
+test("自定义方案可按 10 码区分同名商品，并能合并多个编码", async () => {
+  assert.equal(new Set(demoSkus.map(({ code }) => code)).size, 24);
+  assert.ok(demoSkus.every(({ code }) => /^\d{10}$/.test(code)));
+  const [first, second] = demoSkus.filter(({ id }) => id === "double").map(({ code }) => code);
+  const custom = { ...defaultPlan, plan_id: "CUSTOM" };
+  const one = simulate({ ...custom, scope: first })!.pending_plan_sim;
+  const other = simulate({ ...custom, scope: second })!.pending_plan_sim;
+  assert.equal(one.n_units, 1);
+  assert.equal(other.n_units, 1);
+  assert.notEqual(one.incr_units_mean, other.incr_units_mean);
+  const input = { ...custom, scope: `${first}、${second}、${first}` };
+  const response = await simulateRequest(jsonRequest("simulate", input));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.source, "demo");
+  assert.equal(result.pending_plan_sim.n_units, 2);
+  assert.equal(result.pending_plan_sim.incr_units_mean, simulate(defaultPlan)!.pending_plan_sim.incr_units_mean);
+  const bad = await simulateRequest(jsonRequest("simulate", { ...custom, scope: `${first}、9999999999` }));
+  assert.equal(bad.status, 422);
+  const allCodes = await simulateRequest(jsonRequest("simulate", { ...custom, scope: demoSkus.map(({ code }) => code).join("、") }));
+  assert.equal(allCodes.status, 200);
+  assert.equal((await allCodes.json()).pending_plan_sim.n_units, 24);
 });
 
 test("P1 至 P4 使用报告原始结果，含利润区间、曲线及优惠提示", async () => {
@@ -113,7 +132,7 @@ test("按单元与变量提示外推，区间和利润分解与计算结果一�
   assert.ok(plan.incr_profit_mean < regular.pending_plan_sim.incr_profit_mean);
   assert.ok(plan.incr_profit_p10 < plan.incr_profit_mean && plan.incr_profit_mean < plan.incr_profit_p90);
   assert.ok(Math.abs(plan.volume_contrib - plan.price_giveaway_leak - plan.gift_leak - plan.extra_commission - plan.fixed_cost - plan.incr_profit_mean) < 1e-6);
-  assert.ok(deep.pending_plan_extrapolation.some((row) => row.unit === "双抗精华" && row.variable === "x_order" && row.plan > row.hist_max));
+  assert.ok(deep.pending_plan_extrapolation.some((row) => row.unit.startsWith("双抗精华") && row.variable === "x_order" && row.plan > row.hist_max));
   assert.equal(regular.pending_plan_extrapolation.length, 0);
 });
 
@@ -172,6 +191,7 @@ test("推荐问题均返回对应主题和依据；支持主题追问与未识�
     assert.ok(respond(question, id).source);
   }
   assert.equal(respond("为什么？", undefined, "checks").topic, "checks");
+  assert.equal(respond("怎么看促销预测？").topic, "simulation");
   assert.equal(respond("今天杭州天气如何？").topic, null);
 });
 

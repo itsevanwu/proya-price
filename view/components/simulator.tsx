@@ -1,33 +1,26 @@
 "use client";
 
-import { ArrowRight, CircleAlert, Download, FlaskConical, Info, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, CircleAlert, Download, FlaskConical, Info, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { integer, money, percent, signed, tenThousands } from "@/lib/format";
-import { isBusiness, matchingReportPlan, modelFields, parsePlan, planCsv, planHistory, presets, referenceWindow, reportPresets, type Plan } from "@/lib/plan";
+import { isBusiness, matchingReportPlan, modelFields, parsePlan, planCsv, planHistory, referenceWindow, reportPresets, type Plan } from "@/lib/plan";
 import type { SimulationResult } from "@/lib/simulation";
-import { scopeOptions } from "@/lib/products";
+import { demoSkus, scopeTokens } from "@/lib/products";
 import { Dropdown } from "./dropdown";
 import { Plot } from "./plot";
 
-const examplePlans = [...Object.values(reportPresets), ...presets];
+const examplePlans = Object.values(reportPresets);
 const exampleOptions = examplePlans.map((preset) => ({
   value: preset.plan_id,
-  label: preset.plan_id.startsWith("P") ? `${preset.plan_id} ${preset.plan_name}` : preset.plan_name,
-  detail: `${preset.start} 至 ${preset.end.slice(5)} · ${preset.plan_id.startsWith("P") ? "报告结果" : "演示试算"}`,
+  label: `${preset.plan_id} ${preset.plan_name}`,
+  detail: `${preset.start} 至 ${preset.end.slice(5)}`,
 }));
 
-function combinedScope(query: string) {
-  const terms = query.split(/[、,，]+/).map((term) => term.trim()).filter(Boolean);
-  if (terms.length < 2) return undefined;
-  const values = terms.map((term) => scopeOptions.find((option) => option.label === term)?.value ?? term);
-  if (!values.every((value) => scopeOptions.some((option) => option.value !== "ALL" && option.value.includes(value)))) return undefined;
-  return { value: values.join("、"), label: `选择 ${terms.join("、")}` };
-}
-
-const displayScope = (value: string) => scopeOptions.find((option) => option.value === value)?.label ?? value;
+const skuOptions = demoSkus.map(({ code, skuName }) => ({ value: code, label: skuName, detail: code }));
+const displayScope = (value: string) => value === "ALL" ? "全店商品" : value;
 
 const businessFields = [
-  { key: "std_price_ratio", label: "叠券前到手价", help: "填零售价的百分比，例如 75 表示 75 折。" },
+  { key: "std_price_ratio", label: "叠券前到手价", help: "例如填 75，表示按零售价的 75% 成交。" },
   { key: "peak_price_ratio", label: "叠券后最低到手价", help: "填写叠券后最低价占零售价的百分比。" },
   { key: "gift_ratio", label: "赠品成本占零售价", help: "留空时按平时的赠品成本算。" },
 ] as const;
@@ -60,14 +53,21 @@ function payload(draft: Draft) {
 const pp = (value: number) => `${signed(value)}${(Math.abs(value) * 100).toFixed(1)} 点`;
 
 export function Simulator({ initial }: { initial: SimulationResult }) {
-  const [draft, setDraft] = useState(() => makeDraft(initial.input));
-  const [submitted, setSubmitted] = useState(draft);
+  const [isCustom, setIsCustom] = useState(false);
+  const [referenceDraft, setReferenceDraft] = useState(() => makeDraft(initial.input));
+  const [customDraft, setCustomDraft] = useState(() => ({
+    ...makeDraft(initial.input), plan_id: "CUSTOM", plan_name: "", scope: "", fixed_cost: "0",
+  }));
+  const draft = isCustom ? customDraft : referenceDraft;
+  const [submitted, setSubmitted] = useState(referenceDraft);
   const [result, setResult] = useState(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const resultArea = useRef<HTMLDivElement>(null);
 
   const plan = result.pending_plan_sim;
+  const selectedCodes = scopeTokens(draft.scope);
+  const resultCodes = scopeTokens(plan.scope).filter((code) => /^\d{10}$/.test(code));
   const fromReport = result.source === "report";
   const usesReference = result.input.start !== plan.start || result.input.end !== plan.end;
   const parsedDraft = parsePlan(payload(draft));
@@ -97,7 +97,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
 
   function edit<K extends keyof Draft>(key: K, value: Draft[K]) {
     setError("");
-    setDraft((current) => ({ ...current, [key]: value }));
+    const updateDraft = isCustom ? setCustomDraft : setReferenceDraft;
+    updateDraft((current) => ({ ...current, [key]: value }));
   }
 
   async function run(event: FormEvent<HTMLFormElement>) {
@@ -112,7 +113,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? "试算失败，请再试一次。");
+        throw new Error(body?.error ?? "预测失败，请再试一次。");
       }
       setResult(await response.json() as SimulationResult);
       setSubmitted(draft);
@@ -120,7 +121,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
         requestAnimationFrame(() => resultArea.current?.scrollIntoView({ block: "start" }));
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "试算失败，请再试一次。");
+      setError(problem instanceof Error ? problem.message : "预测失败，请再试一次。");
     } finally {
       setPending(false);
     }
@@ -130,8 +131,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
     <>
       <header className="page-heading" data-enter>
         <div>
-          <p className="section-kicker">待审批方案测算</p>
-          <h1>促销试算</h1>
+          <p className="section-kicker">活动计划</p>
+          <h1>促销预测</h1>
         </div>
       </header>
       <div className="simulation-grid">
@@ -140,27 +141,49 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div><h2 id="parameter-heading"><SlidersHorizontal size={17} aria-hidden />活动设置</h2></div>
           </div>
           <fieldset disabled={pending} className="plan-fields">
-            <div className="plan-identity-grid">
-              <div className="plan-field">
-                <label className="field-label" htmlFor="plan-example">参考活动</label>
-                <Dropdown id="plan-example" label="参考活动" value={draft.plan_id}
-                  options={exampleOptions} searchPlaceholder="搜索参考活动" onChange={(id) => {
-                    const preset = examplePlans.find((option) => option.plan_id === id);
-                    if (preset) { setDraft(makeDraft(preset)); setError(""); }
-                  }} />
-              </div>
+            <div className="segmented plan-source-switch" role="group" aria-label="方案类型">
+              <button type="button" aria-pressed={!isCustom} onClick={() => { setIsCustom(false); setError(""); }}>参考方案</button>
+              <button type="button" aria-pressed={isCustom} onClick={() => { setIsCustom(true); setError(""); }}>自定义方案</button>
+            </div>
+            <div className={isCustom ? undefined : "plan-identity-grid"}>
+              {!isCustom && (
+                <div className="plan-field">
+                  <label className="field-label" htmlFor="plan-example">报告方案</label>
+                  <Dropdown id="plan-example" label="报告方案" value={draft.plan_id}
+                    options={exampleOptions} onChange={(id) => {
+                      const preset = examplePlans.find((option) => option.plan_id === id);
+                      if (preset) { setReferenceDraft(makeDraft(preset)); setError(""); }
+                    }} />
+                </div>
+              )}
               <div className="plan-field">
                 <label className="field-label" htmlFor="plan_name">方案名称</label>
                 <input id="plan_name" required maxLength={100} value={draft.plan_name} onChange={(event) => edit("plan_name", event.target.value)} />
               </div>
             </div>
             <div className="plan-field">
-              <label className="field-label" htmlFor="scope">参与商品</label>
-              <Dropdown id="scope" label="参与商品" value={draft.scope} options={scopeOptions}
-                searchPlaceholder="搜索商品、系列或输入多个名称"
-                customOption={combinedScope}
-                onChange={(value) => edit("scope", value)} />
-              <small>选全店、一个系列或一个商品。选多个时，用顿号分隔名称。</small>
+              {isCustom ? (
+                <>
+                  <label className="field-label" htmlFor="scope">参与商品（10 码）</label>
+                  <Dropdown id="scope" label="参与商品" multiple value={selectedCodes} options={skuOptions}
+                    placeholder="选择参与商品" searchPlaceholder="搜索 10 码或商品名称"
+                    onChange={(value) => edit("scope", value.join("、"))} />
+                  {selectedCodes.length > 0 && (
+                    <ul className="sku-chips" aria-label="已选商品编码">
+                      {selectedCodes.map((code) => (
+                        <li key={code}>
+                          <button type="button" aria-label={`移除商品 ${code}`}
+                            onClick={() => edit("scope", selectedCodes.filter((selected) => selected !== code).join("、"))}>
+                            {code}<X size={12} aria-hidden />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <><p className="field-label">报告商品范围</p><p className="plan-scope-display">{displayScope(draft.scope)}</p></>
+              )}
             </div>
             <div className="plan-date-grid">
               <div className="plan-field">
@@ -175,8 +198,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <small id="activity-date-note" className="date-bounds">
               {draftReport ? `报告参照 ${draftReport.start} 至 ${draftReport.end}。`
                 : draftReference && draftReference.start !== draft.start
-                ? `试算将参照 ${draftReference.start} 至 ${draftReference.end}。`
-                : "可填未来日期，试算参照往年同期。"}
+                ? `预测将参照 ${draftReference.start} 至 ${draftReference.end}。`
+                : "可填未来日期，预测参照往年同期。"}
             </small>
             <div className="plan-mode">
               <span className="field-label">优惠填写方式</span>
@@ -206,7 +229,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
               <div className="number-unit"><input id="fixed_cost" aria-describedby="fixed-cost-help" type="number" inputMode="decimal" min={0} step="any" value={draft.fixed_cost} onChange={(event) => edit("fixed_cost", event.target.value)} /><span>元</span></div>
             </div>
             {error && <p className="inline-note warning" role="alert"><CircleAlert size={15} aria-hidden />{error}</p>}
-            <button type="submit" className="button primary run-button"><FlaskConical size={17} aria-hidden />{pending ? "正在计算…" : "试算活动"}<ArrowRight size={16} className="push-right" aria-hidden /></button>
+            <button type="submit" className="button primary run-button"><FlaskConical size={17} aria-hidden />{pending ? "正在预测…" : "开始预测"}<ArrowRight size={16} className="push-right" aria-hidden /></button>
           </fieldset>
         </form>
 
@@ -215,28 +238,33 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div className="panel-header">
               <div>
                 <h2 id="outcome-heading">这场活动预计表现</h2>
-                <p>{plan.plan_name} · {displayScope(plan.scope)} · {plan.n_units} 个商品</p>
+                <p>{plan.plan_name} · {resultCodes.length > 0 ? `${resultCodes.length} 个商品编码` : `${displayScope(plan.scope)} · ${plan.n_units} 个商品`}</p>
                 <p>活动日期 {result.input.start} 至 {result.input.end}</p>
-                {usesReference && <p>试算参照 {plan.start} 至 {plan.end}</p>}
-                <p>{fromReport ? "来源：v10.1 回测报告 · 货架与店铺自播" : "来源：演示试算"}</p>
+                {usesReference && <p>预测参照 {plan.start} 至 {plan.end}</p>}
+                <p>{fromReport ? "历史方案报告 · 货架与店铺自播" : "演示预测"}</p>
               </div>
-              {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待试算</span>}
+              {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待预测</span>}
             </div>
+            {resultCodes.length > 0 && (
+              <ul className="sku-chips outcome-codes" aria-label="预测商品编码">
+                {resultCodes.map((code) => <li key={code}><span>{code}</span></li>)}
+              </ul>
+            )}
             <div className="outcome-grid" aria-live="polite">
               <div><span>预计销量变化</span><strong>{signed(plan.incr_units_mean)}{integer(Math.abs(plan.incr_units_mean))} <small>件</small></strong><small>预计范围 {integer(plan.incr_units_p10)} 至 {integer(plan.incr_units_p90)} 件</small></div>
               <div><span>预计利润变化</span><strong className={plan.incr_profit_mean < 0 ? "negative" : "positive"}>{signed(plan.incr_profit_mean)}{tenThousands(Math.abs(plan.incr_profit_mean))} <small>万元</small></strong><small>预计范围 {tenThousands(plan.incr_profit_p10)} 至 {tenThousands(plan.incr_profit_p90)} 万元</small></div>
-              <div><span>比平时多赚的机会</span><strong>{percent(plan.p_profit_positive)}</strong><small>多次试算中，比平时多赚的比例</small></div>
+              <div><span>比平时多赚的机会</span><strong>{percent(plan.p_profit_positive)}</strong><small>多次预测中，比平时多赚的比例</small></div>
             </div>
             <div className="plan-summary">
               <span>平均到手价（叠券前 / 后） <b>{percent(plan.implied_std_price_ratio)} / {percent(plan.implied_peak_price_ratio)}</b></span>
               <span>与平时优惠相比 <b>直降 {pp(plan.avg_x_price)} · 叠券 {pp(plan.avg_x_order)} · 赠品 {pp(plan.avg_x_gift)}</b></span>
-              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="pending_plans.csv"><Download size={15} aria-hidden />{usesReference ? "下载按参照日期试算的活动表" : "下载已试算的活动表"}</a>
+              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="pending_plans.csv"><Download size={15} aria-hidden />{usesReference ? "下载参照日期的方案表" : "下载方案表"}</a>
             </div>
           </section>
           {warnings.length > 0 && (
             <section className="panel warning-panel" aria-labelledby="warning-heading">
               <div className="panel-header"><h2 id="warning-heading"><CircleAlert size={16} aria-hidden />哪些优惠以往较少见</h2></div>
-              <ul>{warnings.map((warning) => <li key={`${warning.unit}-${warning.variable}`}><strong>{warning.unit} · {modelFields.find(({ key }) => key === warning.variable)?.label}</strong> {pp(warning.plan)} · 过去 95% 的日期最多 {pp(warning.hist_p95)} · 过去最多 {pp(warning.hist_max)} · {warning.plan > warning.hist_max ? "超过以往优惠，试算参考性较低" : "接近以往最大优惠"}</li>)}</ul>
+              <ul>{warnings.map((warning) => <li key={`${warning.unit}-${warning.variable}`}><strong>{warning.unit} · {modelFields.find(({ key }) => key === warning.variable)?.label}</strong> {pp(warning.plan)} · 过去 95% 的日期最多 {pp(warning.hist_p95)} · 过去最多 {pp(warning.hist_max)} · {warning.plan > warning.hist_max ? "超过以往优惠，预测参考性较低" : "接近以往最大优惠"}</li>)}</ul>
             </section>
           )}
           <section className="panel curve-panel" aria-labelledby="curve-heading">
@@ -258,8 +286,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
         </div>
       </div>
       <p className="method-note"><Info size={16} aria-hidden /><span>{fromReport
-        ? "以上为报告保存的结果。相同设置可沿用报告参照日期。修改商品、优惠或费用后，页面会重新做演示试算。"
-        : "试算只调整选中商品的优惠。平台大促、广告和达人直播按参照时期保留，销量和利润会计入活动前后及同类商品的变化。"}</span></p>
+        ? "以上为报告保存的结果。相同设置可沿用报告参照日期。修改优惠或费用后，页面会重新做演示预测。"
+        : "预测按所选商品的优惠计算。平台大促、广告和达人直播按参照时期保留，销量和利润会计入活动前后及同类商品的变化。"}</span></p>
     </>
   );
 }

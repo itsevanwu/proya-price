@@ -361,3 +361,20 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .dropdown .dropdown-search input { min-height: 39px; font-size: 16px; }
   .chart-controls .dropdown { min-width: 0; }
 }
+
+.plan-source-switch { display: flex; }
+.plan-source-switch button { flex: 1; min-height: 34px; }
+.plan-scope-display { padding: 9px 11px; border: 1px solid var(--rule); border-radius: 6px; background: #f6f9fa; font-size: 13px; }
+.dropdown-checkbox { display: grid; place-items: center; flex: 0 0 17px; height: 17px; border: 1px solid #a8bfc4; border-radius: 4px; color: var(--teal-dark); background: var(--white); }
+[aria-selected="true"] > .dropdown-checkbox { border-color: var(--teal); }
+.dropdown-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding: 5px 5px 0; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
+.dropdown-footer .button { min-height: 33px; }
+.sku-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; padding: 0; list-style: none; }
+.sku-chips :is(button, span) { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid #cde3de; border-radius: 5px; background: var(--teal-soft); color: var(--teal-dark); font: 600 11px/1.4 var(--font); font-variant-numeric: tabular-nums; }
+.sku-chips button:hover { border-color: #88b5ad; }
+.outcome-codes { margin: 0; padding: 0 15px 10px; }
+
+@media (max-width: 600px) {
+  .plan-source-switch button, .dropdown-footer .button { min-height: 44px; }
+  .sku-chips button { min-height: 34px; }
+}

@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 
 const destinations = [
   { href: "/", label: "销售分析", icon: LayoutDashboard },
-  { href: "/simulation", label: "促销试算", icon: SlidersHorizontal },
+  { href: "/simulation", label: "促销预测", icon: SlidersHorizontal },
   { href: "/assistant", label: "经营问答", icon: MessagesSquare },
 ];
 

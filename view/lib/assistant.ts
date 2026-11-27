@@ -7,7 +7,7 @@ import { simulate } from "./simulation";
 function matchQuestion(text: string) {
   if (/r[\s-]?hat|收敛|方差膨胀|共线|vif|后验|先验|可靠|谨慎|信得过|结果稳定/i.test(text)) return "diagnostics";
   if (/缺失|缺口|数据检查|数据校验|接口|对账|映射|成本覆盖|补齐|漏记|漏传/.test(text)) return "checks";
-  if (/反事实|力度|折扣|降价|让利|[叠增用]券|多.*券|加[大深]|模拟|试算|促销方案|历史窗口|未来日期/.test(text)) return "simulation";
+  if (/反事实|力度|折扣|降价|让利|[叠增用]券|多.*券|加[大深]|模拟|试算|促销方案|促销预测|历史窗口|未来日期/.test(text)) return "simulation";
   if (/[哪比]场活动|哪个活动|活动排名|增量利润|活动增量|达人专场|活动.{0,5}最[赚好高]|额外利润|多赚/.test(text)) return "activity";
   if (/拟合|回测|wape|r[²2]|预测|误差|覆盖率|销量.{0,4}准/i.test(text)) return "fit";
   return null;
@@ -66,7 +66,7 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
       return {
         topic, category,
         title: "先看多卖的商品能不能补上让利",
-        takeaway: "在 v10.1 报告的红宝石精华 618 案例里，优惠更深的 P2 比 P1 多卖也多赚。",
+        takeaway: "在报告的红宝石精华 618 案例里，优惠更深的 P2 比 P1 多卖也多赚。",
         metrics: [
           { label: "P1 · 和平时比多赚", value: money(standard.incr_profit_mean) },
           { label: "P2 · 和平时比多赚", value: money(deeper.incr_profit_mean) },

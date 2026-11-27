@@ -1,4 +1,5 @@
 import { isBusiness, matchingReportPlan, modelFields, referenceWindow, type Depth, type Plan, type Treatment } from "./plan";
+import { scopeTokens } from "./products";
 import { reportResults } from "./report-simulation-results";
 import { dates, demoDraws, historicalFeatures, historicalPath, lagDays, logEffect, makeFeatures, observedUnits, panel, passThrough, profiles, zeroDepth } from "./synthetic-scenario-panel";
 
@@ -58,9 +59,12 @@ const stats = historicalPath.map((row) => Object.fromEntries(modelFields.map(({ 
 
 function subjectUnits(scope: string): number[] {
   const all = ["ALL", "NAN"].includes(scope.toUpperCase());
-  const tokens = scope.split(/[、,，/;；\s]+/).filter(Boolean);
-  return profiles.flatMap(({ unit, series }, index) =>
-    all || tokens.some((part) => unit.includes(part) || series.includes(part)) ? [index] : [],
+  const tokens = scopeTokens(scope);
+  const codes = tokens.filter((part) => /^\d+$/.test(part));
+  if (codes.some((code) => !profiles.some((profile) => profile.code === code))) return [];
+  const names = tokens.filter((part) => !/^\d+$/.test(part));
+  return profiles.flatMap(({ code, unit, series }, index) =>
+    all || codes.includes(code) || names.some((part) => unit.includes(part) || series.includes(part)) ? [index] : [],
   );
 }
 
@@ -116,7 +120,7 @@ function extrapolation(plan: Plan, path: Depth[][], units: number[], start: numb
     const { max, p95 } = stats[unit][key];
     if (value <= p95) return [];
     return [{
-      plan_id: plan.plan_id, variable: key, unit: profiles[unit].unit, plan: value, hist_max: max, hist_p95: p95,
+      plan_id: plan.plan_id, variable: key, unit: `${profiles[unit].skuName} · ${profiles[unit].code}`, plan: value, hist_max: max, hist_p95: p95,
       level: value > max ? "超出历史最大值，结论不可靠" : "接近历史上限，样本少",
     }];
   }));

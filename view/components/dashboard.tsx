@@ -119,7 +119,7 @@ function HealthPanel({ move }: { move: (tab: DashboardTab) => void }) {
 function ActivityTable() {
   return (
     <section className="panel" id="activities" aria-labelledby="activity-heading">
-      <div className="panel-header"><div><h2 id="activity-heading">历史活动增量</h2><p>和同一时期保持平日优惠相比，多卖多少件、多赚多少钱</p></div><Link className="text-link" href="/simulation">试算新方案 <ArrowRight size={15} aria-hidden /></Link></div>
+      <div className="panel-header"><div><h2 id="activity-heading">历史活动增量</h2><p>和同一时期保持平日优惠相比，多卖多少件、多赚多少钱</p></div><Link className="text-link" href="/simulation">预测新方案 <ArrowRight size={15} aria-hidden /></Link></div>
       <div className="table-scroll" role="region" aria-label="活动与单品增量表" tabIndex={0}>
         <table>
           <thead><tr><th scope="col">活动</th><th scope="col">商品</th><th scope="col">渠道</th><th scope="col">活动日期</th><th scope="col" className="num">增量件数</th><th scope="col" className="num">增量利润</th></tr></thead>
