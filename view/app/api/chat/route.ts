@@ -1,4 +1,5 @@
-import { findQuestion, respond } from "@/lib/assistant";
+import { respond } from "@/lib/assistant";
+import { findQuestion } from "@/lib/questions";
 
 export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);

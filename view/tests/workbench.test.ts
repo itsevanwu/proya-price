@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POST as chat } from "../app/api/chat/route";
 import { POST as simulateRequest } from "../app/api/simulate/route";
-import { questions, respond } from "../lib/assistant";
+import { respond } from "../lib/assistant";
+import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
-import { defaultInput, initialSimulation, parseScenarioInput, scenarios, simulate } from "../lib/simulation";
+import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, type ModelPlan } from "../lib/plan";
+import { simulate } from "../lib/simulation";
 
 function jsonRequest(endpoint: string, body: unknown) {
   return new Request(`http://localhost/api/${endpoint}`, {
@@ -26,40 +28,78 @@ test("合成全店销量为各单元之和，回测始终在训练截止日之�
   assert.ok(all.fixedMetrics.wape > all.trainingMetrics.wape);
 });
 
-test("0 点常态基准不产生额外销量、佣金或利润", () => {
-  for (const scenario of scenarios) {
-    const result = simulate(scenario, { scenarioId: scenario.id, price: 0, coupon: 0, gift: 0 });
-    assert.equal(result.extraUnits, 0);
-    assert.equal(result.units, result.baseline.units);
-    assert.equal(result.averagePrice, result.baseline.averagePrice);
-    assert.equal(result.profit, 0);
-    assert.ok(result.parts.every(({ value }) => value === 0));
-  }
+const modelPlan: ModelPlan = { plan_id: "M1", plan_name: "模型口径", scope: "双抗、红宝石", start: defaultPlan.start, end: defaultPlan.end, fixed_cost: 18_000, x_price: 0, x_order: 0, x_gift: 0 };
+
+test("历史窗口、系列关键词和两阶段价格均使用方案输入口径", () => {
+  const result = simulate(defaultPlan)!;
+  assert.equal(result.pending_plan_sim.n_units, 1);
+  assert.equal(result.pending_plan_sim.start, defaultPlan.start);
+  assert.equal(result.pending_plan_sim.implied_std_price_ratio, defaultPlan.std_price_ratio);
+  assert.ok(Math.abs(result.pending_plan_sim.implied_peak_price_ratio - defaultPlan.peak_price_ratio) < 1e-12);
+  assert.equal(result.pending_plan_sim.avg_x_gift, 0);
+  assert.ok(simulate({ ...defaultPlan, gift_ratio: 0 })!.pending_plan_sim.avg_x_gift < 0);
+  assert.equal(simulate(modelPlan)!.pending_plan_sim.n_units, 2);
+  assert.equal(simulate({ ...defaultPlan, scope: "ALL" })!.pending_plan_sim.n_units, 4);
+  assert.equal(simulate({ ...defaultPlan, scope: "未知产品" }), null);
 });
 
-test("加码档增加销量但减少利润，且触发外推提示", () => {
-  const result = simulate(scenarios[0], { ...defaultInput, price: 13, coupon: 7, gift: 4 });
-  assert.ok(result.extraUnits > initialSimulation.extraUnits);
-  assert.ok(result.profit < initialSimulation.profit);
-  assert.equal(result.outsideHistory, true);
-  assert.equal(result.parts.reduce((sum, part) => sum + part.value, 0), result.profit);
-  assert.equal(result.curve.find((point) => point.depth === result.totalDepth)?.profit, result.profit);
+test("零超额力度无增量件数，固定投入仍从利润扣除", () => {
+  const result = simulate(modelPlan)!.pending_plan_sim;
+  assert.equal(result.incr_units_mean, 0);
+  assert.equal(result.incr_units_p10, 0);
+  assert.equal(result.incr_units_p90, 0);
+  assert.equal(result.incr_profit_mean, -modelPlan.fixed_cost);
+  assert.equal(result.p_profit_positive, 0);
 });
 
-test("模拟参数拒绝错误类型、极值与未知活动", () => {
+test("业务口径只扫极限价，模型口径只扫超额直降", () => {
+  const business = simulate({ ...defaultPlan, gift_ratio: 0.05 })!.depth_scan;
+  assert.deepEqual(business.map(({ value }) => value), [0.75, 0.73, 0.71, 0.69, 0.67, 0.65, 0.63, 0.61, 0.59, 0.57, 0.55]);
+  assert.ok(business.every((row) => row.scan === "peak_price_ratio" && row.implied_std_price_ratio === business[0].implied_std_price_ratio && row.avg_x_gift === business[0].avg_x_gift && row.fixed_cost === defaultPlan.fixed_cost));
+  const model = simulate({ ...modelPlan, x_order: -0.02, x_gift: 0.03 })!.depth_scan;
+  assert.deepEqual(model.map(({ value }) => value), Array.from({ length: 11 }, (_, i) => i / 40));
+  assert.ok(model.every((row) => row.scan === "x_price" && Math.abs(row.avg_x_order + 0.02) < 1e-12 && Math.abs(row.avg_x_gift - 0.03) < 1e-12 && row.fixed_cost === modelPlan.fixed_cost));
+});
+
+test("按单元与变量提示外推，区间和利润分解与计算结果一致", () => {
+  const regular = simulate(defaultPlan)!;
+  const deep = simulate(deeperCouponPlan)!;
+  const plan = deep.pending_plan_sim;
+  assert.ok(plan.incr_units_mean > regular.pending_plan_sim.incr_units_mean);
+  assert.ok(plan.incr_profit_mean < regular.pending_plan_sim.incr_profit_mean);
+  assert.ok(plan.incr_profit_p10 < plan.incr_profit_mean && plan.incr_profit_mean < plan.incr_profit_p90);
+  assert.ok(Math.abs(plan.volume_contrib - plan.price_giveaway_leak - plan.gift_leak - plan.extra_commission - plan.fixed_cost - plan.incr_profit_mean) < 1e-6);
+  assert.ok(deep.pending_plan_extrapolation.some((row) => row.unit === "双抗精华" && row.variable === "x_order" && row.plan > row.hist_max));
+  assert.equal(regular.pending_plan_extrapolation.length, 0);
+});
+
+test("拒绝错误历史窗口、两阶段倒挂价格和非法成本，支持带符号的模型口径", () => {
   for (const invalid of [
-    null, { ...defaultInput, scenarioId: "unknown" }, { ...defaultInput, price: 21 },
-    { ...defaultInput, coupon: -1 }, { ...defaultInput, gift: Infinity }, { ...defaultInput, gift: "3" },
-  ]) assert.equal(parseScenarioInput(invalid), null);
-  assert.deepEqual(parseScenarioInput(defaultInput), defaultInput);
+    null, { ...defaultPlan, peak_price_ratio: 0.91 }, { ...defaultPlan, fixed_cost: -1 },
+    { ...defaultPlan, start: "2025-02-29" }, { ...defaultPlan, start: "2025-12-31" },
+    { ...defaultPlan, end: "2026-04-10" }, { ...defaultPlan, gift_ratio: "0" },
+  ]) assert.ok("error" in parsePlan(invalid));
+  assert.deepEqual(parsePlan({ ...modelPlan, x_price: -0.05 }), { plan: { ...modelPlan, x_price: -0.05 } });
+  assert.deepEqual(parsePlan({ ...defaultPlan, x_price: -0.05 }), { plan: defaultPlan });
 });
 
-test("模拟接口返回结果并拒绝非法请求", async () => {
-  const response = await simulateRequest(jsonRequest("simulate", defaultInput));
+test("导出 CSV 使用现有方案列、比例小数与空赠品字段", () => {
+  const [header, row] = planCsv({ ...defaultPlan, plan_name: '方案 "A",618' }).slice(1).split("\r\n");
+  assert.equal(header, "plan_id,plan_name,scope,start,end,std_price_ratio,peak_price_ratio,gift_ratio,x_price,x_order,x_gift,fixed_cost");
+  assert.equal(row, '"P1","方案 ""A"",618","双抗","2025-06-12","2025-06-20",0.75,0.67,,,,,48000');
+  assert.match(planCsv(modelPlan), /,,,,0,0,0,18000/);
+});
+
+test("方案接口验证输入并返回与正式输出对应的三类数据", async () => {
+  const response = await simulateRequest(jsonRequest("simulate", defaultPlan));
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).profit, initialSimulation.profit);
-  const bad = await simulateRequest(jsonRequest("simulate", { ...defaultInput, price: -3 }));
-  assert.equal(bad.status, 400);
+  const body = await response.json();
+  assert.equal(body.pending_plan_sim.incr_profit_mean, simulate(defaultPlan)!.pending_plan_sim.incr_profit_mean);
+  assert.equal(body.depth_scan.length, 11);
+  assert.ok(Array.isArray(body.pending_plan_extrapolation));
+  const request = (value: unknown) => simulateRequest(jsonRequest("simulate", value));
+  assert.equal((await request({ ...defaultPlan, fixed_cost: -1 })).status, 400);
+  assert.equal((await request({ ...defaultPlan, scope: "未知产品" })).status, 422);
 });
 
 test("推荐问题均返回对应主题和依据；支持主题追问与未识别问题", () => {

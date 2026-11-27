@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Chat } from "@/components/chat";
-import { findQuestion, respond } from "@/lib/assistant";
+import { respond } from "@/lib/assistant";
+import { findQuestion } from "@/lib/questions";
 
 export const metadata: Metadata = { title: "模型问答" };
 

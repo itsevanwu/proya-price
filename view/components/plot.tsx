@@ -9,6 +9,7 @@ export type PlotPoint = {
   secondary?: number;
   low?: number;
   high?: number;
+  flagged?: boolean;
 };
 
 type PlotProps = {
@@ -110,7 +111,7 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.stroke();
       ctx.setLineDash([]);
     };
-    if (axisFormat === "money") {
+    if (axisFormat === "money" && points[0].low === undefined) {
       const fill = ctx.createLinearGradient(0, axes.top, 0, chartBottom);
       fill.addColorStop(0, "#d2eae4");
       fill.addColorStop(1, "#f8fbfa");
@@ -124,6 +125,17 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
     }
     if (secondaryLabel) drawLine("secondary", teal, true);
     drawLine("primary", axisFormat === "money" ? teal : navy);
+
+    for (const point of points) {
+      if (!point.flagged) continue;
+      ctx.beginPath();
+      ctx.arc(x(point), y(point.primary), 3.5, 0, 2 * Math.PI);
+      ctx.fillStyle = "#fff";
+      ctx.strokeStyle = "#a16827";
+      ctx.lineWidth = 1.4;
+      ctx.fill();
+      ctx.stroke();
+    }
 
     if (annotation && width >= 510 && annotation.index >= 0) {
       const annotationPoint = points[annotation.index];
@@ -193,6 +205,7 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
           <b>{selectedPoint.label}</b>
           <span>{primaryLabel} <strong>{format(selectedPoint.primary)}</strong></span>
           {selectedPoint.secondary !== undefined && <span>{secondaryLabel} <strong>{format(selectedPoint.secondary)}</strong></span>}
+          {selectedPoint.flagged && <span>扫描项超历史最大</span>}
         </div>
       )}
     </div>

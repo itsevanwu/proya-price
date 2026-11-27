@@ -3,7 +3,7 @@
 import { ArrowRight, ArrowUp, ChartNoAxesCombined, Database, MessageCircle, Plus, Presentation, SlidersHorizontal, Sparkles, TrendingUp, Waypoints } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { questions, type Answer, type Topic } from "@/lib/assistant";
+import { questions, type Answer, type Topic } from "@/lib/questions";
 
 const topicIcons = { fit: ChartNoAxesCombined, checks: Database, activity: TrendingUp, simulation: SlidersHorizontal, diagnostics: Waypoints };
 

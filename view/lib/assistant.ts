@@ -1,34 +1,14 @@
 import { activities, dataChecks, getPerformance, model } from "./demo-data";
 import { integer, money, percent } from "./format";
-import { defaultInput, findScenario, initialSimulation, scenarios, simulate } from "./simulation";
+import { defaultPlan, deeperCouponPlan } from "./plan";
+import { simulate } from "./simulation";
 
-export const questions = [
-  { id: "fit", category: "拟合与回测", question: "拟合 R² 很高，为什么还要看回测？" },
-  { id: "checks", category: "数据检查", question: "哪些数据检查项需要优先处理？" },
-  { id: "activity", category: "活动增量", question: "哪个活动的增量利润最高？" },
-  { id: "simulation", category: "反事实模拟", question: "加大优惠力度，利润会更高吗？" },
-  { id: "diagnostics", category: "模型诊断", question: "最大 R-hat 代表什么？" },
-] as const;
-
-export type Topic = (typeof questions)[number]["id"];
-export type Answer = {
-  topic: Topic | null;
-  category: string;
-  title: string;
-  takeaway: string;
-  metrics?: { label: string; value: string }[];
-  points?: string[];
-  source?: { label: string; href: string };
-};
-
-export function findQuestion(id: unknown) {
-  return questions.find((question) => question.id === id);
-}
+import { findQuestion, type Answer, type Topic } from "./questions";
 
 function matchQuestion(text: string) {
   if (/r[\s-]?hat|收敛|方差膨胀|共线|vif|后验|先验/i.test(text)) return "diagnostics";
   if (/缺失|缺口|数据检查|数据校验|接口|对账|映射|成本覆盖/.test(text)) return "checks";
-  if (/反事实|力度|折扣|降价|让利|[叠增]券|加[大深]|模拟|促销方案/.test(text)) return "simulation";
+  if (/反事实|力度|折扣|降价|让利|[叠增]券|加[大深]|模拟|促销方案|历史窗口|未来日期/.test(text)) return "simulation";
   if (/哪个活动|活动排名|增量利润|活动增量|达人专场|活动.{0,5}最[赚好高]/.test(text)) return "activity";
   if (/拟合|回测|wape|r[²2]|预测|误差|覆盖率/i.test(text)) return "fit";
   return null;
@@ -82,17 +62,17 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
       };
     }
     case "simulation": {
-      const example = simulate(scenarios[0], { ...defaultInput, price: 13, coupon: 7, gift: 4 });
-      const scenario = findScenario(defaultInput.scenarioId)!;
+      const standard = simulate(defaultPlan)!.pending_plan_sim;
+      const deeper = simulate(deeperCouponPlan)!.pending_plan_sim;
       return {
         topic, category,
-        title: "更深的优惠可能压低增量利润",
-        takeaway: `以${scenario.name}为例，额外力度提高到 ${example.totalDepth} 点后，增量销量上升，价格让利和赠品支出也增加。`,
+        title: "加深叠券可能压低增量利润",
+        takeaway: `在 2025 年 618 的构造历史窗口中，固定规范到手价为零售价的 ${percent(defaultPlan.std_price_ratio, 0)}，把极限到手价从 ${percent(defaultPlan.peak_price_ratio, 0)} 降到 ${percent(deeperCouponPlan.peak_price_ratio, 0)}。增量件数增加，价格让利也随之扩大。`,
         metrics: [
-          { label: `推荐档 · ${initialSimulation.totalDepth} 点`, value: money(initialSimulation.profit) },
-          { label: `加码档 · ${example.totalDepth} 点`, value: money(example.profit) },
+          { label: `极限到手价 ${percent(defaultPlan.peak_price_ratio, 0)} · 增量利润`, value: money(standard.incr_profit_mean) },
+          { label: `极限到手价 ${percent(deeperCouponPlan.peak_price_ratio, 0)} · 增量利润`, value: money(deeper.incr_profit_mean) },
         ],
-        points: ["常态基准保留日常优惠，模拟扣除常态会购买的顾客获得的额外优惠。", `该活动的历史力度上限在演示中设为 ${scenario.historicalMax} 点，加码档属于外推。`],
+        points: ["两档都相对同一历史窗口内保留常态优惠的基准。赠品沿用常态水平，固定投入保持相同。", "方案模拟仅替换该窗口的促销力度。平台节点、投放和达播沿用历史窗口。这个加深档的超额叠券超出构造历史最大值。"],
         source: { label: "打开模拟并比较力度", href: "/simulation" },
       };
     }
