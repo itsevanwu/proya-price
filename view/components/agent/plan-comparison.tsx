@@ -13,10 +13,10 @@ export function PlanComparison() {
 
   return (
     <>
-      <p>按红宝石精华 618 的报告预设，<strong>{higher.plan.plan_id} 的预计增量利润比 {lower.plan.plan_id} 高 {money(gain).replace("+", "")}</strong>。</p>
+      <p>在红宝石精华 618 的两套方案中，<strong>{higher.plan.plan_id} 的预计增量利润比 {lower.plan.plan_id} 高 {money(gain).replace("+", "")}</strong>。</p>
       <p>两套方案用的是同一商品、同一档期（2025 年 6 月 1–3 日），固定活动费用均为 0 元。</p>
       <details className="chat-details">
-        <summary><ChevronRight size={15} aria-hidden />查看两档折扣的销量与利润<span>v10.1 报告</span></summary>
+        <summary><ChevronRight size={15} aria-hidden />查看两档折扣的销量与利润</summary>
         <div className="chat-plan-grid">{plans.map(({ plan, metrics }) => (
           <section key={plan.plan_id}>
             <h3>{plan.plan_id} · {plan.plan_id === "P1" ? "中等力度" : "加深力度"}</h3>
