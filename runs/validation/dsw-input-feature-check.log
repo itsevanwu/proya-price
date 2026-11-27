@@ -1,5 +1,0 @@
-/mnt/workspace/proya-price/code/price-v10.1/model/agg.py:271: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
-  meta_all = pd.concat([act_meta, live_meta], ignore_index=True)
-/mnt/workspace/proya-price/code/price-v10.1/model/agg.py:271: FutureWarning: The behavior of DataFrame concatenation with empty or all-NA entries is deprecated. In a future version, this will no longer exclude empty or all-NA columns when determining the result dtypes. To retain the old behavior, exclude the relevant entries before the concat operation.
-  meta_all = pd.concat([act_meta, live_meta], ignore_index=True)
-train 731 26 test 273 unmodeled_skus 27 unmodeled_units 251387.58998705132

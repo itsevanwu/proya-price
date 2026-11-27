@@ -1,4 +1,4 @@
-"""正式训练队列及文件进度监控。运行参数、模型恢复文件和结果归档在专用分支。"""
+"""正式训练队列及文件进度监控。运行参数、模型恢复文件和报告保存在本次输出目录。"""
 from __future__ import annotations
 
 import argparse
@@ -18,7 +18,7 @@ import time
 from . import runtime
 from .config import AGG_DATA_DIR
 
-BRANCH = "codex/optimize-rolling-forecast"
+BRANCH = "main"
 ROOT = Path(__file__).resolve().parents[3]
 PREVIOUS_RUN = ROOT / "runs/formal_2024_2025_bt2026_20261124_gift_pool"
 DEFAULT_OUT = ROOT / "runs/rolling_optimization_combined"
@@ -352,15 +352,17 @@ def compare_rolling_folds(root, daily, unit_daily):
     import pandas as pd
     from .forecasting import metrics
 
-    baseline = pd.read_csv(PREVIOUS_RUN / "rolling/daily.csv", parse_dates=["date"])
+    baseline_file = PREVIOUS_RUN / "rolling/daily.csv"
+    baseline = pd.read_csv(baseline_file, parse_dates=["date"]) if baseline_file.is_file() else None
     rows = []
     for cutoff, current in daily.groupby("cutoff"):
         stats = metrics(current, unit_daily[unit_daily.cutoff.eq(cutoff)])
-        previous = baseline[baseline.cutoff.eq(cutoff)].set_index("date").reindex(current.date)
-        comparable = np.allclose(current.actual, previous.actual, rtol=1e-9, atol=1e-6)
-        actual = current.actual.sum()
-        previous_wape = ((previous.pred_mean - previous.actual).abs().sum() / actual
-                         if comparable and actual > 0 else np.nan)
+        previous_wape = np.nan
+        if baseline is not None:
+            previous = baseline[baseline.cutoff.eq(cutoff)].set_index("date").reindex(current.date)
+            actual = current.actual.sum()
+            if actual > 0 and np.allclose(current.actual, previous.actual, rtol=1e-9, atol=1e-6):
+                previous_wape = (previous.pred_mean - previous.actual).abs().sum() / actual
         rows.append(dict(cutoff=cutoff, **stats, previous_wape_daily_total=previous_wape))
     pd.DataFrame(rows).to_csv(root / "rolling/comparison_by_fold.csv", index=False)
 

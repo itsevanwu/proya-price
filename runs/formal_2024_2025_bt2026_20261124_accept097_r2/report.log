@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "/mnt/workspace/proya-price/code/price-v10.1/model/formal_report.py", line 119, in <module>
-    main()
-  File "/mnt/workspace/proya-price/code/price-v10.1/model/formal_report.py", line 107, in main
-    raise RuntimeError(training.get("error") or f"训练状态为 {training['state']}")
-RuntimeError: 训练截止 2025-12-31 的任务退出 1；详见 /mnt/workspace/proya-price/runs/formal_2024_2025_bt2026_20261124_accept097_r2/models/2025-12-31/worker.log

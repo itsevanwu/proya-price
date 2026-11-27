@@ -1,7 +1,0 @@
-﻿metric,geo_granularity,value
-R_Squared,geo,0.9010376
-R_Squared,national,0.9639309
-MAPE,geo,inf
-MAPE,national,inf
-wMAPE,geo,0.15580769
-wMAPE,national,0.07631323

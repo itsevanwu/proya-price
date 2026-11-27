@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -18,7 +19,6 @@ from model.formal_run import check_sampling, checkpoint_load, checkpoint_save
 class ForecastBoundaryTests(unittest.TestCase):
     def test_sampling_progress_uses_reported_draws_and_separates_reconstruction(self):
         from types import SimpleNamespace
-        from unittest.mock import patch
         from model.formal_run import sampling_reporter
 
         snapshots = []
@@ -127,7 +127,8 @@ class ForecastBoundaryTests(unittest.TestCase):
                     for name, frame in zip(["daily", "unit_daily", "monthly"], frames):
                         frame.to_csv(out / f"first_{name}.csv", index=False)
                     (out / "first_activity.csv").write_text("\n")
-            collect(root)
+            with patch("model.formal_run.PREVIOUS_RUN", root / "missing_previous_run"):
+                collect(root)
             comparisons = pd.read_csv(root / "rolling/comparison_by_fold.csv")
             self.assertEqual(len(comparisons), 4)
             self.assertTrue(comparisons.previous_wape_daily_total.isna().all())
