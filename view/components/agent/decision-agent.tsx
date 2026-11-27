@@ -1,133 +1,202 @@
 "use client";
 
-import { ArrowRight, Boxes, ChartNoAxesCombined, Percent, Send } from "lucide-react";
+import { ArrowUp, ChartNoAxesCombined, ChevronRight, Lightbulb, LoaderCircle, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMarginData } from "@/components/margin/data-context";
 import SlideDeck, { type RecommendResponse } from "@/components/margin/chat/SlideDeck";
-import type { RecommendMode } from "@/lib/margin/enumerate";
+import { nextAgentStep, suggestedQuestions, type MarginDraft } from "@/lib/agent-conversation";
 
-const questions = [
-  { id: "margin", category: "目标净利率", title: "给定销量，哪些玩法能达到目标净利率？", detail: "按预计净利率从高到低比较玩法组合", icon: Percent, action: "测算净利率" },
-  { id: "volume", category: "目标销量", title: "给定净利率，哪些玩法能在目标销量内达标？", detail: "计算各组合所需的最低销售件数", icon: Boxes, action: "反推所需销量" },
-  { id: "simulation", category: "方案模拟", title: "红宝石精华 618，加深折扣能多赚多少？", detail: "比较两档折扣的增量销量与利润", icon: ChartNoAxesCombined, action: "对比促销方案" },
-] as const;
+type Reply =
+  | { kind: "text"; text: string; skuOptions?: { id: string; label: string }[] }
+  | { kind: "simulation" }
+  | { kind: "pending" }
+  | { kind: "error" }
+  | { kind: "result"; result: RecommendResponse; source: string; warnings: string[] };
+type Turn = { id: number; question: string; reply: Reply };
+type SuggestedTopic = typeof suggestedQuestions[number]["topic"];
 
-type Topic = typeof questions[number]["id"];
-type Turn = { id: number; topic: Topic; question: string };
-
-function matchTopic(text: string): Topic | undefined {
-  if (/模拟|折扣|促销|618|对比方案|增量利润/i.test(text)) return "simulation";
-  if (/给定?净利率|所需销量|最低销量|目标销量|多少件|达到\s*[\d,.]+\s*件/.test(text)) return "volume";
-  if (/净利率|利润率/.test(text)) return "margin";
-  if (/销量|件数/.test(text)) return "volume";
+function AgentMark() {
+  return <span className="chat-mark" aria-hidden><ChartNoAxesCombined size={20} strokeWidth={1.8} /></span>;
 }
 
-export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [input, setInput] = useState("");
-  const [hint, setHint] = useState("");
-  const latest = useRef<HTMLDivElement>(null);
-  const sequence = useRef(0);
-
-  useEffect(() => {
-    if (turns.length) latest.current?.focus({ preventScroll: false });
-  }, [turns.length]);
-
-  function ask(topic: Topic, question: string) {
-    const turn = { id: ++sequence.current, topic, question };
-    setTurns((previous) => [turn, ...previous]);
-    setHint("");
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
-    const topic = matchTopic(text);
-    if (!topic) {
-      setHint("可询问目标净利率、所需销量，或对比 618 促销方案。");
-      return;
-    }
-    ask(topic, text);
-    setInput("");
-  }
-
+function MarginAnswer({ reply }: { reply: Extract<Reply, { kind: "result" }> }) {
+  const { scenario: s, combos, truncated } = reply.result;
+  const passing = combos.filter((combo) => combo.pass);
+  const best = passing[0];
+  const conditions = s.mode === "margin"
+    ? `销量 ${s.quantity?.toLocaleString("zh-CN")} 件、目标净利率 ${s.targetRateLabel}`
+    : `净利率 ${s.targetRateLabel}、目标销量 ${s.targetQuantity?.toLocaleString("zh-CN")} 件`;
   return (
-    <div className="margin-ui agent-workspace">
-      <section aria-labelledby="prompt-heading">
-        <h2 id="prompt-heading">推荐问题</h2>
-        <div className="decision-cards">
-          {questions.map(({ id, category, title, detail, icon: Icon, action }) => (
-            <button key={id} className={`decision-card card-${id}`} onClick={() => ask(id, title)}>
-              <span className="card-topic"><Icon size={19} aria-hidden />{category}</span>
-              <strong>{title}</strong><span className="card-detail">{detail}</span>
-              <span className="card-action">{action}<ArrowRight size={16} aria-hidden /></span>
-            </button>
-          ))}
-        </div>
-      </section>
-      <form className="agent-input" onSubmit={submit}>
-        <input aria-label="输入经营问题" placeholder="也可以直接输入净利率、销量或促销方案的问题…" value={input} maxLength={500} onChange={(e) => setInput(e.target.value)} />
-        <button className="button primary" disabled={!input.trim()}><Send size={15} aria-hidden />提问</button>
-      </form>
-      {hint && <p className="inline-note warning" role="status">{hint}</p>}
-      {turns.map((turn, i) => (
-        <div className="agent-turn" key={turn.id} ref={i === 0 ? latest : null} tabIndex={-1} aria-label={turn.question}>
-          <p className="asked-question">{turn.question}</p>
-          {turn.topic === "simulation" ? comparison : <MarginQuestion mode={turn.topic} question={turn.question} />}
-        </div>
-      ))}
-    </div>
+    <>
+      <p>按<strong>{s.skuName}（{s.channel}）</strong>、{conditions}测算，{combos.length} 个已测组合中有 <strong>{passing.length} 个达标</strong>。</p>
+      {best ? <p>{s.mode === "margin" ? "预计净利率最高" : "所需销量最低"}的组合是<strong>{best.label}</strong>，{best.valueLabel}。</p>
+        : <p>可以调整销量或目标净利率，再比较一次。</p>}
+      {truncated && <p>枚举已达到数量上限，以上结论仅覆盖已测组合。</p>}
+      {reply.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
+      <details className="chat-details">
+        <summary><ChevronRight size={15} aria-hidden />查看组合与测算依据<span>{reply.source}</span></summary>
+        <SlideDeck data={reply.result} />
+      </details>
+    </>
   );
 }
 
-function MarginQuestion({ mode, question }: { mode: RecommendMode; question: string }) {
+export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
   const { skus, plays, imported } = useMarginData();
-  const margin = mode === "margin";
-  const [selection, setSelection] = useState("");
-  const [quantity, setQuantity] = useState(() => question.match(/(\d+)\s*件/)?.[1] ?? (margin ? "3000" : "600"));
-  const [rate, setRate] = useState(() => question.match(/(\d+(?:\.\d+)?)\s*[%％]/)?.[1] ?? (margin ? "20" : "30"));
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<RecommendResponse | null>(null);
-  const sku = skus.find((item) => item.id === selection)
-    ?? skus.find((item) => question.replaceAll(" ", "").includes(item.name.replaceAll(" ", ""))) ?? skus[0];
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<MarginDraft>();
+  const sequence = useRef(0);
+  const inFlight = useRef(false);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const suggestions = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const latest = useRef<HTMLElement>(null);
+  const last = turns.at(-1);
+  const busy = last?.reply.kind === "pending";
 
-  async function calculate(e: FormEvent) {
-    e.preventDefault();
-    setPending(true);
-    setError("");
+  useEffect(() => {
+    latest.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [last?.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!suggestions.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setOpen(false); toggle.current?.focus(); }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  async function ask(message: string, suggestion?: SuggestedTopic, selectedSkuId?: string, retry = false) {
+    const question = message.trim();
+    if (!question || inFlight.current) return;
+    const step = nextAgentStep(question, skus, draft, suggestion, selectedSkuId);
+    const id = retry && last ? last.id : ++sequence.current;
+
+    function show(reply: Reply) {
+      setTurns((prev) => prev.at(-1)?.id === id
+        ? [...prev.slice(0, -1), { id, question, reply }]
+        : [...prev, { id, question, reply }]);
+    }
+    setOpen(false);
+    setInput("");
+    composer.current?.focus({ preventScroll: true });
+    if (step.kind === "text") { show(step); return; }
+    if (step.kind === "simulation") {
+      setDraft(undefined);
+      show(step);
+      return;
+    }
+    setDraft(step.draft);
+    if (step.kind === "clarify") {
+      show({ kind: "text", text: step.text, skuOptions: step.skuOptions?.map((sku) => ({ id: sku.id, label: `${sku.name}（${sku.channel}）` })) });
+      return;
+    }
+    inFlight.current = true;
+    show({ kind: "pending" });
+    const { mode, quantity, rate } = step.draft;
+    const params = mode === "margin" ? { quantity, targetRate: rate / 100 } : { targetQuantity: quantity, rate: rate / 100 };
     try {
-      const params = margin ? { quantity: Number(quantity), targetRate: Number(rate) / 100 }
-        : { targetQuantity: Number(quantity), rate: Number(rate) / 100 };
       const res = await fetch("/api/margin/recommend", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, sku, plays, ...params, save: true }),
+        body: JSON.stringify({ mode, sku: step.sku, plays, ...params, save: true }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "测算失败");
-      setResult(data);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "测算失败，请重试");
+      if (!res.ok) throw new Error("计算失败");
+      show({ kind: "result", result: await res.json(), source: imported ? "已导入 Excel" : "内置示例", warnings: imported?.warnings ?? [] });
+    } catch {
+      show({ kind: "error" });
     } finally {
-      setPending(false);
+      inFlight.current = false;
     }
   }
 
-  if (result) return <SlideDeck data={result} />;
+  function send(event: FormEvent) {
+    event.preventDefault();
+    void ask(input);
+  }
+
+  function startChat() {
+    if (inFlight.current) return;
+    setTurns([]); setDraft(undefined); setInput(""); setOpen(false);
+    composer.current?.focus({ preventScroll: true });
+  }
+
   return (
-    <section className="panel">
-      <div className="panel-header"><div><h2>{margin ? "测算目标净利率" : "反推达标销量"}</h2>
-        <p>{imported ? "已导入 Excel" : "内置示例"} · 使用所选商品同渠道的玩法进行组合</p></div></div>
-      {imported?.warnings.length ? <p className="comparison-summary">{imported.warnings.join(" ")}</p> : null}
-      <form className="agent-params" onSubmit={calculate}>
-        <label>商品<select value={sku.id} disabled={pending} onChange={(e) => setSelection(e.target.value)}>
-          {skus.map((s) => <option key={s.id} value={s.id}>{s.name}（{s.channel}）</option>)}
-        </select></label>
-        <label>{margin ? "给定销量" : "目标销量"}（件）<input required type="number" min="1" step="1" value={quantity} disabled={pending} onChange={(e) => setQuantity(e.target.value)} /></label>
-        <label>{margin ? "目标净利率" : "给定净利率"}（%）<input required type="number" step="any" value={rate} disabled={pending} onChange={(e) => setRate(e.target.value)} /></label>
-        <button className="button primary" disabled={pending}>{pending ? "正在测算…" : "推荐玩法组合"}<ArrowRight size={15} aria-hidden /></button>
+    <div className={`margin-ui agent-chat ${last ? "has-messages" : "is-empty"}`}>
+      {last ? (
+        <>
+          <header className="chat-toolbar">
+            <span><AgentMark />决策 Agent</span>
+            <button type="button" onClick={startChat} disabled={busy}><SquarePen size={15} aria-hidden />新对话</button>
+          </header>
+          <div className="chat-log" role="log" aria-label="经营决策对话" aria-live="polite" aria-relevant="additions text">
+            {turns.map(({ id, question, reply }) => (
+              <article className="chat-exchange" key={id} ref={id === last.id ? latest : undefined}>
+                <div className="chat-question" aria-label="你的问题">{question}</div>
+                <div className="chat-answer" aria-label="决策 Agent 回复">
+                  <AgentMark />
+                  <div className="chat-prose">
+                    {reply.kind === "simulation" && comparison}
+                    {reply.kind === "pending" && <p className="chat-pending"><LoaderCircle size={15} aria-hidden />正在比较玩法组合…</p>}
+                    {reply.kind === "error" && <p>这次测算未完成。{id === last.id && <button className="chat-retry" onClick={() => void ask(question, undefined, undefined, true)}>重新测算</button>}</p>}
+                    {reply.kind === "result" && <MarginAnswer reply={reply} />}
+                    {reply.kind === "text" && <>
+                      <p>{reply.text}</p>
+                      {reply.skuOptions && id === last.id && <select aria-label="选择商品与渠道" value="" onChange={(e) => {
+                        const item = reply.skuOptions?.find((sku) => sku.id === e.target.value);
+                        if (item) void ask(item.label, undefined, item.id);
+                      }}>
+                        <option value="" disabled>选择商品与渠道</option>
+                        {reply.skuOptions.map((sku) => <option key={sku.id} value={sku.id}>{sku.label}</option>)}
+                      </select>}
+                    </>}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="chat-welcome" data-enter>
+          <AgentMark /><h2>今天想测算什么？</h2>
+        </div>
+      )}
+      <form className="chat-composer" onSubmit={send}>
+        <textarea ref={composer} aria-label="输入经营问题" rows={2} maxLength={1500}
+          placeholder={last ? "回复决策 Agent…" : "问问商品净利率、目标销量，或促销方案…"}
+          value={input} onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }} />
+        <div className="chat-actions">
+          <div className="chat-suggestions" ref={suggestions}>
+            <button ref={toggle} type="button" className="suggestion-trigger" aria-expanded={open}
+              aria-controls={open ? "agent-suggestions" : undefined} disabled={busy} onClick={() => setOpen(!open)}>
+              <Lightbulb size={15} aria-hidden />推荐问题
+            </button>
+            {open && <div className="suggestion-popover" id="agent-suggestions" role="group" aria-label="推荐问题">
+              {suggestedQuestions.map((q) => <button key={q.topic} type="button" onClick={() => void ask(q.text, q.topic)}>
+                <span>{q.text}</span><ChevronRight size={14} aria-hidden />
+              </button>)}
+            </div>}
+          </div>
+          <button className="chat-send" type="submit" aria-label="发送消息" disabled={busy || !input.trim()}><ArrowUp size={19} strokeWidth={2.3} aria-hidden /></button>
+        </div>
       </form>
-      {error && <p className="agent-error" role="alert">{error}</p>}
-    </section>
+    </div>
   );
 }

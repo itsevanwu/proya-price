@@ -817,35 +817,6 @@
 .margin-ui .slide-nav .dot2.on::before { background: var(--teal); }
 .margin-ui .slide-nav .dots { gap: 2px; }
 
-.agent-workspace, .agent-heading { max-width: 1240px; margin-inline: auto; }
-.agent-workspace > section > h2 { margin: 32px 0 12px; font-size: 16px; }
-.decision-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
-.decision-card { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(18px, 2vw, 28px); text-align: left; border: 1px solid var(--line); border-radius: var(--radius); background: white; color: var(--ink); transition: transform 150ms var(--ease), border-color 150ms var(--ease); }
-.decision-card:hover { transform: translateY(-2px); border-color: #78a9a5; }
-.decision-card:active { transform: translateY(0); }
-.card-topic { display: inline-flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 700; color: var(--teal-dark); }
-.card-topic svg { box-sizing: content-box; border-radius: 7px; padding: 8px; background: var(--teal-soft); }
-.card-volume .card-topic { color: #385877; }
-.card-volume .card-topic svg { background: #eaf0f6; }
-.decision-card > strong { max-width: 17em; margin: 20px 0 7px; font-size: clamp(18px, 1.6vw, 23px); line-height: 1.45; letter-spacing: -.025em; }
-.card-detail { font-size: 13px; color: var(--muted); }
-.card-action { display: flex; align-items: center; justify-content: space-between; align-self: stretch; gap: 8px; padding-top: 24px; margin-top: auto; color: var(--teal-dark); font-size: 13px; font-weight: 650; }
-.card-simulation { background: var(--dark); color: white; border-color: var(--dark); }
-.card-simulation .card-topic, .card-simulation .card-action { color: #bce5de; }
-.card-simulation .card-topic svg { color: #d7f5eb; background: #2d5460; }
-.card-simulation .card-detail { color: #cbdbdf; }
-.agent-input { display: flex; gap: 12px; margin-top: 18px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: white; }
-.agent-input:focus-within { border-color: #83afa9; }
-.agent-input input { flex: 1; width: 0; border: 0; border-radius: 4px; color: var(--ink); padding: 4px 10px; }
-.agent-turn { margin-top: 24px; scroll-margin-top: 20px; }
-.asked-question { margin-bottom: 10px; font-size: 14px; font-weight: 650; color: var(--muted); }
-.agent-params { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(2, minmax(125px, 1fr)) auto; align-items: end; gap: 14px; padding: 0 20px 20px; }
-.agent-params label { display: grid; gap: 6px; font-weight: 650; font-size: 13px; }
-.agent-params :is(input, select) { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); padding: 0 10px; font-weight: 400; }
-.agent-error { color: var(--negative); padding: 0 20px 15px; }
-.comparison-summary { margin: 0 20px 16px; padding: 10px 14px; border-radius: 6px; background: var(--teal-soft); color: var(--teal-dark); }
-.comparison-foot { padding: 10px 20px; color: var(--muted); font-size: 12px; }
-
 @media (max-width: 1060px) {
   .margin-ui .board-layout { grid-template-columns: minmax(235px, 28%) minmax(0, 1fr); gap: 14px; }
   .margin-ui .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -853,22 +824,9 @@
 
 @media (max-width: 800px) {
   .margin-ui .board-layout { grid-template-columns: minmax(0, 1fr); }
-  .decision-cards { gap: 9px; }
-  .agent-params { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 620px) {
-  .decision-cards { grid-template-columns: 1fr; }
-  .decision-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 16px; }
-  .card-topic { grid-column: 1 / -1; }
-  .card-topic svg { padding: 4px; width: 15px; height: 15px; }
-  .decision-card > strong { grid-column: 1 / -1; max-width: none; font-size: 17px; margin: 6px 0 2px; }
-  .card-action { padding: 0; }
-  .card-detail, .card-action { font-size: 11px; }
-  .agent-input { gap: 4px; }
-  .agent-input input { font-size: 16px; }
-  .agent-params { padding: 0 14px 14px; gap: 12px; }
-  .agent-params label:first-child, .agent-params .button { grid-column: 1 / -1; }
   .margin-ui .panel-body, .margin-ui .panel-head, .margin-ui .slide-stage { padding: 12px 14px; }
   .margin-ui .scene-tab { padding-inline: 8px; }
   .margin-ui .history-toolbar > * { max-width: 100%; }

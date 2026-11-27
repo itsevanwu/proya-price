@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
       ? { quantity: body.quantity, targetRate: body.targetRate }
       : { targetRate: body.rate, targetQuantity: body.targetQuantity };
 
+  const targetRateLabel = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 6 }).format(params.targetRate!);
   const result: EnumerateResult = enumerateCombos(body.sku, pool, body.mode, params);
 
   if (body.save) {
@@ -58,8 +59,8 @@ export async function POST(req: NextRequest) {
     const best = result.combos.find((c) => c.pass) ?? result.combos[0];
     const inputLabel =
       body.mode === "margin"
-        ? `销量 Q＝${body.quantity} 件，目标净利率 ${(body.targetRate! * 100).toFixed(0)}%`
-        : `净利率 r＝${(body.rate! * 100).toFixed(0)}%，目标销量 ${body.targetQuantity} 件`;
+        ? `销量 Q＝${body.quantity} 件，目标净利率 ${targetRateLabel}`
+        : `净利率 r＝${targetRateLabel}，目标销量 ${body.targetQuantity} 件`;
     const outputLabel =
       `枚举 ${result.combos.length} 个组合，达标 ${passCount} 个` +
       (best ? `；最佳：${best.label}（${best.valueLabel}）` : "");
@@ -90,10 +91,7 @@ export async function POST(req: NextRequest) {
       baseVar: body.sku.baseVar,
       baselinePrice: body.sku.baselinePrice,
       ...params,
-      targetRateLabel:
-        body.mode === "margin"
-          ? `${(body.targetRate! * 100).toFixed(0)}%`
-          : `${(body.rate! * 100).toFixed(0)}%`,
+      targetRateLabel,
     },
   });
 }
