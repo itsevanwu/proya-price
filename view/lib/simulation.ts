@@ -1,4 +1,5 @@
-import { isBusiness, modelFields, referenceWindow, type Depth, type Plan, type Treatment } from "./plan";
+import { isBusiness, matchingReportPlan, modelFields, referenceWindow, type Depth, type Plan, type Treatment } from "./plan";
+import { reportResults } from "./report-simulation-results";
 import { dates, demoDraws, historicalFeatures, historicalPath, lagDays, logEffect, makeFeatures, observedUnits, panel, passThrough, profiles, zeroDepth } from "./synthetic-scenario-panel";
 
 export type Extrapolation = {
@@ -37,6 +38,7 @@ type Implied = {
 type ScanRow = Summary & Implied & { plan_id: string; scan: "peak_price_ratio" | "x_price"; value: number; extrapolated: boolean };
 export type SimulationResult = {
   input: Plan;
+  source: "report" | "demo";
   pending_plan_sim: Summary & Implied & { plan_id: string; plan_name: string; scope: string; start: string; end: string; n_units: number; std_price_ratio: number | null; peak_price_ratio: number | null };
   pending_plan_extrapolation: Extrapolation[];
   depth_scan: ScanRow[];
@@ -184,6 +186,14 @@ function evaluator(units: number[], start: number, end: number) {
 }
 
 export function simulate(plan: Plan): SimulationResult | null {
+  const archived = matchingReportPlan(plan);
+  if (archived) {
+    const snapshot = reportResults[archived.plan_id];
+    return {
+      input: plan, source: "report", ...snapshot,
+      pending_plan_sim: { ...snapshot.pending_plan_sim, plan_name: plan.plan_name },
+    };
+  }
   const units = subjectUnits(plan.scope);
   const reference = referenceWindow(plan.start, plan.end);
   if (!units.length || !reference) return null;
@@ -210,6 +220,7 @@ export function simulate(plan: Plan): SimulationResult | null {
 
   return {
     input: plan,
+    source: "demo",
     pending_plan_sim: {
       plan_id: plan.plan_id, plan_name: plan.plan_name, scope: plan.scope, ...reference, n_units: units.length,
       std_price_ratio: business ? plan.std_price_ratio : null, peak_price_ratio: business ? plan.peak_price_ratio : null,

@@ -3,14 +3,17 @@
 import { ArrowRight, CircleAlert, Download, FlaskConical, Info, SlidersHorizontal } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { integer, money, percent, signed, tenThousands } from "@/lib/format";
-import { defaultPlan, isBusiness, modelFields, planCsv, planHistory, presets, referenceWindow, type BusinessPlan } from "@/lib/plan";
+import { isBusiness, matchingReportPlan, modelFields, parsePlan, planCsv, planHistory, presets, referenceWindow, reportPresets, type Plan } from "@/lib/plan";
 import type { SimulationResult } from "@/lib/simulation";
 import { scopeOptions } from "@/lib/products";
 import { Dropdown } from "./dropdown";
 import { Plot } from "./plot";
 
-const exampleOptions = presets.map((preset) => ({
-  value: preset.plan_id, label: preset.plan_name, detail: `${preset.start} 至 ${preset.end.slice(5)}`,
+const examplePlans = [...Object.values(reportPresets), ...presets];
+const exampleOptions = examplePlans.map((preset) => ({
+  value: preset.plan_id,
+  label: preset.plan_id.startsWith("P") ? `${preset.plan_id} ${preset.plan_name}` : preset.plan_name,
+  detail: `${preset.start} 至 ${preset.end.slice(5)} · ${preset.plan_id.startsWith("P") ? "报告结果" : "演示试算"}`,
 }));
 
 function combinedScope(query: string) {
@@ -29,13 +32,18 @@ const businessFields = [
   { key: "gift_ratio", label: "赠品成本占零售价", help: "留空时按平时的赠品成本算。" },
 ] as const;
 
-function makeDraft(plan: BusinessPlan) {
+function makeDraft(plan: Plan) {
   const asPercent = (value?: number) => value == null ? "" : String(Number((value * 100).toFixed(6)));
+  const business = isBusiness(plan);
   return {
     plan_id: plan.plan_id, plan_name: plan.plan_name, scope: plan.scope, start: plan.start, end: plan.end,
-    fixed_cost: String(plan.fixed_cost), mode: "business" as "business" | "model",
-    std_price_ratio: asPercent(plan.std_price_ratio), peak_price_ratio: asPercent(plan.peak_price_ratio), gift_ratio: asPercent(plan.gift_ratio),
-    x_price: "", x_order: "", x_gift: "",
+    fixed_cost: String(plan.fixed_cost), mode: business ? "business" as const : "model" as const,
+    std_price_ratio: asPercent(business ? plan.std_price_ratio : undefined),
+    peak_price_ratio: asPercent(business ? plan.peak_price_ratio : undefined),
+    gift_ratio: asPercent(business ? plan.gift_ratio : undefined),
+    x_price: asPercent(business ? undefined : plan.x_price),
+    x_order: asPercent(business ? undefined : plan.x_order),
+    x_gift: asPercent(business ? undefined : plan.x_gift),
   };
 }
 
@@ -52,7 +60,7 @@ function payload(draft: Draft) {
 const pp = (value: number) => `${signed(value)}${(Math.abs(value) * 100).toFixed(1)} 点`;
 
 export function Simulator({ initial }: { initial: SimulationResult }) {
-  const [draft, setDraft] = useState(() => makeDraft(defaultPlan));
+  const [draft, setDraft] = useState(() => makeDraft(initial.input));
   const [submitted, setSubmitted] = useState(draft);
   const [result, setResult] = useState(initial);
   const [pending, setPending] = useState(false);
@@ -60,8 +68,11 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
   const resultArea = useRef<HTMLDivElement>(null);
 
   const plan = result.pending_plan_sim;
+  const fromReport = result.source === "report";
   const usesReference = result.input.start !== plan.start || result.input.end !== plan.end;
-  const draftReference = referenceWindow(draft.start, draft.end);
+  const parsedDraft = parsePlan(payload(draft));
+  const draftReport = "plan" in parsedDraft ? matchingReportPlan(parsedDraft.plan) : undefined;
+  const draftReference = draftReport ?? referenceWindow(draft.start, draft.end);
   const csv = planCsv({ ...result.input, start: plan.start, end: plan.end });
   const warnings = result.pending_plan_extrapolation;
   const business = isBusiness(result.input);
@@ -76,8 +87,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
   const currentValue = isBusiness(result.input) ? result.input.peak_price_ratio : result.input.x_price;
   const currentPoint = chart.findIndex((point) => Math.abs(point.x - currentValue) < 0.000001);
   const parts = [
-    { label: "多卖商品带来的利润", value: plan.volume_contrib },
-    { label: "商品降价少收的钱", value: -plan.price_giveaway_leak },
+    { label: "销量变化带来的利润", value: plan.volume_contrib },
+    { label: "成交价变化", value: -plan.price_giveaway_leak },
     { label: "赠品成本变化", value: -plan.gift_leak },
     { label: "佣金随售价变化", value: -plan.extra_commission },
     { label: "活动固定费用", value: -plan.fixed_cost },
@@ -134,7 +145,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
                 <label className="field-label" htmlFor="plan-example">参考活动</label>
                 <Dropdown id="plan-example" label="参考活动" value={draft.plan_id}
                   options={exampleOptions} searchPlaceholder="搜索参考活动" onChange={(id) => {
-                    const preset = presets.find((option) => option.plan_id === id);
+                    const preset = examplePlans.find((option) => option.plan_id === id);
                     if (preset) { setDraft(makeDraft(preset)); setError(""); }
                   }} />
               </div>
@@ -162,7 +173,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
               </div>
             </div>
             <small id="activity-date-note" className="date-bounds">
-              {draftReference && draftReference.start !== draft.start
+              {draftReport ? `报告参照 ${draftReport.start} 至 ${draftReport.end}。`
+                : draftReference && draftReference.start !== draft.start
                 ? `试算将参照 ${draftReference.start} 至 ${draftReference.end}。`
                 : "可填未来日期，试算参照往年同期。"}
             </small>
@@ -204,8 +216,9 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
               <div>
                 <h2 id="outcome-heading">这场活动预计表现</h2>
                 <p>{plan.plan_name} · {displayScope(plan.scope)} · {plan.n_units} 个商品</p>
-                <p>活动日期 {result.input.start} 至 {result.input.end}{!usesReference && " · 演示数据"}</p>
-                {usesReference && <p>试算参照 {plan.start} 至 {plan.end} · 演示数据</p>}
+                <p>活动日期 {result.input.start} 至 {result.input.end}</p>
+                {usesReference && <p>试算参照 {plan.start} 至 {plan.end}</p>}
+                <p>{fromReport ? "来源：v10.1 回测报告 · 货架与店铺自播" : "来源：演示试算"}</p>
               </div>
               {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待试算</span>}
             </div>
@@ -244,7 +257,9 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
           </section>
         </div>
       </div>
-      <p className="method-note"><Info size={16} aria-hidden /><span>试算只调整选中商品的优惠。平台大促、广告和达人直播按当时情况保留，销量和利润会计入活动前后及同类商品的变化。</span></p>
+      <p className="method-note"><Info size={16} aria-hidden /><span>{fromReport
+        ? "以上为报告保存的结果。相同设置可沿用报告参照日期。修改商品、优惠或费用后，页面会重新做演示试算。"
+        : "试算只调整选中商品的优惠。平台大促、广告和达人直播按参照时期保留，销量和利润会计入活动前后及同类商品的变化。"}</span></p>
     </>
   );
 }

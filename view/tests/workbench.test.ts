@@ -5,7 +5,7 @@ import { POST as simulateRequest } from "../app/api/simulate/route";
 import { respond } from "../lib/assistant";
 import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
-import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, referenceWindow, type ModelPlan } from "../lib/plan";
+import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, referenceWindow, reportPresets, type ModelPlan } from "../lib/plan";
 import { simulate } from "../lib/simulation";
 
 function jsonRequest(endpoint: string, body: unknown) {
@@ -49,6 +49,42 @@ test("每套参考活动都能选到商品并试算", () => {
     assert.ok("plan" in parsePlan(plan));
     assert.ok(simulate(plan)!.pending_plan_sim.n_units > 0);
   }
+});
+
+test("P1 至 P4 使用报告原始结果，含利润区间、曲线及优惠提示", async () => {
+  const expected = [
+    { units: 2268, profit: 490503, low: 377332 },
+    { units: 4610, profit: 936057, low: 710205 },
+    { units: -227, profit: -42861, low: -72001 },
+    { units: 3754, profit: 482540, low: 446159 },
+  ];
+  for (const [index, plan] of Object.values(reportPresets).entries()) {
+    const response = await simulateRequest(jsonRequest("simulate", plan));
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.source, "report");
+    assert.equal(result.pending_plan_sim.start, plan.start);
+    assert.equal(result.pending_plan_sim.end, plan.end);
+    assert.equal(Math.round(result.pending_plan_sim.incr_units_mean), expected[index].units);
+    assert.equal(Math.round(result.pending_plan_sim.incr_profit_mean), expected[index].profit);
+    assert.equal(Math.round(result.pending_plan_sim.incr_profit_p10), expected[index].low);
+    assert.equal(result.depth_scan.length, 11);
+    assert.equal(result.depth_scan[0].scan, plan.plan_id === "P4" ? "x_price" : "peak_price_ratio");
+  }
+  const p4 = simulate(reportPresets.P4)!;
+  assert.equal(p4.pending_plan_sim.n_units, 33);
+  assert.equal(p4.pending_plan_extrapolation.length, 8);
+});
+
+test("未来同档活动可参照报告，改动优惠、费用或日期后走演示试算", () => {
+  const future = { ...reportPresets.P4, start: "2027-07-28", end: "2027-07-28" };
+  const result = simulate(future)!;
+  assert.equal(result.source, "report");
+  assert.equal(result.input.start, future.start);
+  assert.equal(result.pending_plan_sim.start, reportPresets.P4.start);
+  assert.equal(simulate({ ...future, x_price: 0.05 })!.source, "demo");
+  assert.equal(simulate({ ...reportPresets.P1, fixed_cost: 100 })!.source, "demo");
+  assert.equal(simulate({ ...reportPresets.P1, end: "2025-06-04" })!.source, "demo");
 });
 
 test("零超额力度无增量件数，固定投入仍从利润扣除", () => {
@@ -114,7 +150,7 @@ test("接口保留未来活动日期，并以往年同期走原有方案模拟",
 test("导出 CSV 使用现有方案列、比例小数与空赠品字段", () => {
   const [header, row] = planCsv({ ...defaultPlan, plan_name: '方案 "A",618' }).slice(1).split("\r\n");
   assert.equal(header, "plan_id,plan_name,scope,start,end,std_price_ratio,peak_price_ratio,gift_ratio,x_price,x_order,x_gift,fixed_cost");
-  assert.equal(row, '"P1","方案 ""A"",618","双抗精华","2025-06-12","2025-06-20",0.75,0.67,,,,,48000');
+  assert.equal(row, '"D1","方案 ""A"",618","双抗精华","2025-06-12","2025-06-20",0.75,0.67,,,,,48000');
   assert.match(planCsv(modelPlan), /,,,,0,0,0,18000/);
 });
 

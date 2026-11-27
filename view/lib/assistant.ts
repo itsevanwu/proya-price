@@ -1,6 +1,6 @@
 import { activities, dataChecks, diagnostics, getPerformance } from "./demo-data";
 import { integer, money, percent, tenThousands } from "./format";
-import { defaultPlan, deeperCouponPlan } from "./plan";
+import { reportPresets } from "./plan";
 import { findQuestion, type Answer, type Topic } from "./questions";
 import { simulate } from "./simulation";
 
@@ -61,18 +61,21 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
       };
     }
     case "simulation": {
-      const standard = simulate(defaultPlan)!.pending_plan_sim;
-      const deeper = simulate(deeperCouponPlan)!.pending_plan_sim;
+      const standard = simulate(reportPresets.P1)!.pending_plan_sim;
+      const deeper = simulate(reportPresets.P2)!.pending_plan_sim;
       return {
         topic, category,
-        title: "多给券可能多卖，利润也可能更少",
-        takeaway: `在演示的 618 活动中，叠券前价格保持 ${percent(defaultPlan.std_price_ratio, 0)}。把叠券后到手价从零售价的 ${percent(defaultPlan.peak_price_ratio, 0)} 降到 ${percent(deeperCouponPlan.peak_price_ratio, 0)}，销量增加，降价少收的钱也变多。`,
+        title: "先看多卖的商品能不能补上让利",
+        takeaway: "在 v10.1 报告的红宝石精华 618 案例里，优惠更深的 P2 比 P1 多卖也多赚。",
         metrics: [
-          { label: `叠券后 ${percent(defaultPlan.peak_price_ratio, 0)} · 利润变化`, value: money(standard.incr_profit_mean) },
-          { label: `叠券后 ${percent(deeperCouponPlan.peak_price_ratio, 0)} · 利润变化`, value: money(deeper.incr_profit_mean) },
+          { label: "P1 · 和平时比多赚", value: money(standard.incr_profit_mean) },
+          { label: "P2 · 和平时比多赚", value: money(deeper.incr_profit_mean) },
         ],
-        points: ["两档用同一段活动日期和同一份费用。赠品、平台大促、广告和达人直播都按当时的情况。", "第二档的券优惠超过过去最高水平，试算结果的参考性较低。"],
-        source: { label: "试算不同优惠", href: "/simulation" },
+        points: [
+          `同一段日期内，P1 比平时多卖 ${integer(standard.incr_units_mean)} 件，P2 多卖 ${integer(deeper.incr_units_mean)} 件。`,
+          "两套方案同时调整了叠券前和叠券后的价格。想单独看券优惠，可查看其中一套方案的优惠曲线，曲线保持叠券前价格不变。",
+        ],
+        source: { label: "查看报告方案和优惠曲线", href: "/simulation" },
       };
     }
     case "diagnostics":
