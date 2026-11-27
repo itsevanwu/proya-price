@@ -9,11 +9,11 @@ else
   action=train
 fi
 case "$action" in
-  train) module=model.run_pipeline ;;
-  backtest) module=model.backtest ;;
-  scenario) module=model.scenario ;;
-  report) module=model.report ;;
-  check|benchmark) module=model.benchmark ;;
+  train) module=promo.pipeline ;;
+  backtest) module=promo.analysis.backtest ;;
+  scenario) module=promo.simulate.scenario ;;
+  report) module=promo.analysis.report ;;
+  check|benchmark) module=promo.analysis.benchmark ;;
   *) printf '用法: %s [train|backtest|scenario|report|check] [参数...]\n' "$0" >&2; exit 2 ;;
 esac
 

@@ -10,16 +10,16 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from model.backtest import window_end
-from model.config import Config
-from model.forecasting import frozen_mapping, linear_trend, summarize
-from model.formal_run import check_sampling, checkpoint_load, checkpoint_save
+from promo.analysis.backtest import window_end
+from promo.config import Config
+from promo.simulate.forecasting import frozen_mapping, linear_trend, summarize
+from promo.analysis.formal_run import check_sampling, checkpoint_load, checkpoint_save
 
 
 class ForecastBoundaryTests(unittest.TestCase):
     def test_sampling_progress_uses_reported_draws_and_separates_reconstruction(self):
         from types import SimpleNamespace
-        from model.formal_run import sampling_reporter
+        from promo.analysis.formal_run import sampling_reporter
 
         snapshots = []
         report = sampling_reporter(snapshots.append)
@@ -28,7 +28,7 @@ class ForecastBoundaryTests(unittest.TestCase):
                                    chain_batch=batch, n_chain_batches=2, reconstruction_batch=reconstructed,
                                    n_reconstruction_batches=5)
 
-        with patch("model.formal_run.time.monotonic", return_value=10.0):
+        with patch("promo.analysis.formal_run.time.monotonic", return_value=10.0):
             report(event("adaptation", 0))
             report(event("adaptation", 1))
             report(event("adaptation", 2))  # 同阶段只过了一步，等待下次落盘。
@@ -72,7 +72,7 @@ class ForecastBoundaryTests(unittest.TestCase):
 
     def test_historical_reference_uses_only_post_launch_training_dates(self):
         from types import SimpleNamespace
-        from model.forecast_reference import historical_reference
+        from promo.simulate.forecast_reference import historical_reference
         dates = pd.date_range("2026-01-01", periods=6)
         train = SimpleNamespace(units=["A"], dates=dates[:4], live_vars=[],
                                 money={"units": np.array([[0., 0., 9., 0.]]),
@@ -106,7 +106,7 @@ class ForecastBoundaryTests(unittest.TestCase):
                 checkpoint_load(d)
 
     def test_collect_builds_offline_report_with_exact_rolling_dates(self):
-        from model.formal_run import BRANCH, FOLDS, collect
+        from promo.analysis.formal_run import BRANCH, FOLDS, collect
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "run_manifest.json").write_text(json.dumps({"branch": BRANCH, "code_commit": "test"}))
@@ -127,7 +127,7 @@ class ForecastBoundaryTests(unittest.TestCase):
                     for name, frame in zip(["daily", "unit_daily", "monthly"], frames):
                         frame.to_csv(out / f"first_{name}.csv", index=False)
                     (out / "first_activity.csv").write_text("\n")
-            with patch("model.formal_run.PREVIOUS_RUN", root / "missing_previous_run"):
+            with patch("promo.analysis.formal_run.PREVIOUS_RUN", root / "missing_previous_run"):
                 collect(root)
             comparisons = pd.read_csv(root / "rolling/comparison_by_fold.csv")
             self.assertEqual(len(comparisons), 4)
@@ -150,9 +150,12 @@ class ForecastBoundaryTests(unittest.TestCase):
             self.assertNotIn('<script src=', report)
 
     def test_frozen_features_ignore_future_target_and_preserve_prefix(self):
-        from model import features, io_loaders, preprocess, synth
+        from promo.model import features
+        from promo.data import io_loaders
+        from promo.data import preprocess
+        from promo.data import synth
         cfg = Config()
-        from model.formal_run import configure_variant
+        from promo.analysis.formal_run import configure_variant
         configure_variant(cfg, "combined")
         cfg.scope.start, cfg.scope.end = "2025-01-01", "2025-04-30"
         cfg.scope.model_channels = None
@@ -185,9 +188,9 @@ class ForecastBoundaryTests(unittest.TestCase):
 class ForecastIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from model.runtime import bootstrap
+        from promo.runtime import bootstrap
         bootstrap(["--device", "cpu", "--precision", "float64"])
-        from model.benchmark import fixture
+        from promo.analysis.benchmark import fixture
         cls.cfg = Config()
         cls.cfg.runtime.device = "cpu"
         cls.cfg.runtime.precision = "float64"
@@ -202,7 +205,7 @@ class ForecastIntegrationTests(unittest.TestCase):
                          (4, 1000, 1000, 1000))
 
     def test_gift_pooling_changes_only_the_gift_geo_prior(self):
-        from model.model import build_spec
+        from promo.model.fit import build_spec
 
         cfg = copy.deepcopy(self.cfg)
         names = self.train.treatments()[1][::-1]
@@ -217,11 +220,11 @@ class ForecastIntegrationTests(unittest.TestCase):
         np.testing.assert_array_equal(without_gift.prior.xi_n.scale, original.xi_n.scale)
 
     def test_forecast_formula_matches_official_training_prediction(self):
-        from model.forecasting import verify_prediction
+        from promo.simulate.forecasting import verify_prediction
         self.assertTrue(verify_prediction(self.mmm, self.train, self.cfg)["passed"])
 
     def test_future_draw_shape_and_batch_invariance(self):
-        from model.forecasting import forecast_draws
+        from promo.simulate.forecasting import forecast_draws
         p = copy.deepcopy(self.train)
         def extend(x):
             return np.concatenate([x, np.repeat(x[:, -1:], 4, axis=1)], axis=1)

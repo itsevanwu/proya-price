@@ -3,9 +3,10 @@ from datetime import date
 
 import pandas as pd
 
-from data_fetch.promo_calendar_2024 import clean_segment
-from model import io_loaders, preprocess
-from model.config import Config
+from promo.data.fetch.promo_calendar_2024 import clean_segment
+from promo.data import io_loaders
+from promo.data import preprocess
+from promo.config import Config
 
 
 class PromoCalendarTest(unittest.TestCase):

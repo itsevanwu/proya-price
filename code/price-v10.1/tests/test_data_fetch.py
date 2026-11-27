@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from data_fetch import __main__ as cli
-from data_fetch.config import Config
-from model import agg
-from model.config import AGG_DATA_DIR, Config as ModelConfig
+from promo.data.fetch import __main__ as cli
+from promo.data.fetch.config import Config
+from promo.data import agg
+from promo.config import AGG_DATA_DIR, Config as ModelConfig
 
 
 class FetchTests(unittest.TestCase):
