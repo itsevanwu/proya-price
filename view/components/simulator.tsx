@@ -118,7 +118,6 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
         <div>
           <p className="section-kicker">待审批方案测算</p>
           <h1>促销试算</h1>
-          <p className="page-subtitle">选一段过去的活动时间，看看换一种优惠会多卖多少、多赚多少。</p>
         </div>
       </header>
       <div className="simulation-grid">
