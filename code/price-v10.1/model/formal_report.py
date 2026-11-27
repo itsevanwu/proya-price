@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 
 from . import runtime
+from .config import AGG_DATA_DIR, LEGACY_AGG_DATA_DIR
 
 
 def build(root, data_dir):
@@ -17,6 +18,11 @@ def build(root, data_dir):
     manifest = json.loads((root / "run_manifest.json").read_text())
     if manifest["quick"]:
         raise RuntimeError("正式报告需要正式采样的结果")
+    if data_dir is None:
+        data_dir = Path(__file__).resolve().parents[1] / AGG_DATA_DIR
+        legacy = Path(__file__).resolve().parents[1] / LEGACY_AGG_DATA_DIR
+        if (legacy / "manifest.json").is_file() and digest(legacy / "manifest.json") == manifest["input_sha256"].get("manifest.json"):
+            data_dir = legacy
     for filename, expected in manifest["input_sha256"].items():
         if digest(data_dir / filename) != expected:
             raise RuntimeError(f"汇总输入与训练记录不同：{filename}")
@@ -88,7 +94,7 @@ def generate(root, data_dir):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             write_json(progress, {"state": "running", "updated_at": now()})
-            path = build(root, data_dir.resolve())
+            path = build(root, data_dir.resolve() if data_dir else None)
             write_json(progress, {"state": "complete", "report": path.name, "updated_at": now()})
             return path
         except Exception as exc:
@@ -101,7 +107,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
+    parser.add_argument("--data-dir", type=Path, help="默认按训练清单匹配项目汇总目录")
     parser.add_argument("--wait", action="store_true", help="等待正在运行的正式训练与报告完成")
     args = parser.parse_args()
     root = args.run.resolve()

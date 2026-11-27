@@ -185,13 +185,13 @@ def main(argv=None):
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     warnings.filterwarnings("ignore")
     from . import features, io_loaders, preprocess
-    from .config import AGG_DATA_DIR, MODEL_RESULT_DIR, RAW_DATA_DIR
+    from .config import AGG_DATA_DIR, LEGACY_AGG_DATA_DIR, MODEL_RESULT_DIR, RAW_DATA_DIR
 
     ap = argparse.ArgumentParser(description="用已有模型评估待审批方案（不重新建模）")
     ap.add_argument("--out", default=MODEL_RESULT_DIR, help="建模结果目录（含 mmm.pkl）")
     ap.add_argument("--plans", required=True, help="方案表 csv，字段见本文件开头")
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="agg")
-    ap.add_argument("--data-dir", help="汇总默认 input/data_agg，明细默认 input/data_raw")
+    ap.add_argument("--data-dir", help="汇总默认使用已训练模型的取数批次，明细默认 input/data_raw")
     runtime.add_arguments(ap)
     a = ap.parse_args(argv)
     t0 = time.time()
@@ -199,13 +199,22 @@ def main(argv=None):
     cfg = _load_cfg(out)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
-    cfg.source.data_dir = a.data_dir or (AGG_DATA_DIR if a.source == "agg" else RAW_DATA_DIR)
+    trained_version = getattr(cfg.mc, "order_quantity_version", None)
+    default_dir = RAW_DATA_DIR
+    if a.source == "agg":
+        default_dir = AGG_DATA_DIR if trained_version == 2 else LEGACY_AGG_DATA_DIR
+        recorded = Path(cfg.source.data_dir)
+        if (recorded / "sku_day.csv").is_file() or (recorded / "sku_day").is_dir():
+            default_dir = str(recorded)
+    cfg.source.data_dir = a.data_dir or default_dir
     if a.source == "synth":
         from . import synth
         tables = {k: (io_loaders.clean(k, v) if v is not None else None) for k, v in synth.generate(cfg)["tables"].items()}
     elif a.source == "agg":
         from . import agg
         tables = agg.load_tables(cfg, start=cfg.scope.start, end=cfg.scope.end)
+        if trained_version is not None and trained_version != cfg.mc.order_quantity_version:
+            raise ValueError("方案模拟的数据计件口径与训练批次不一致")
     else:
         cfg.source.kind = a.source
         tables = io_loaders.load_tables(cfg)

@@ -19,6 +19,8 @@ MC（MaxCompute / ODPS）默认项目为 `proya_a`。用本机 `odpscmd` 查询�
 | 达播挂播日维表 | `proya_a.tmp_wxf_mmm_live` |
 | 渠道活动排期（清洗后） | `proya_a.tmp_wxf_promo_activity_clean_2024_2026` |
 
+订单汇总版本 2 使用宽表的主品编码位置计件，按支付日整笔扣除退款状态 5 的子单。规范到手价与极限到手价分别由订单 `total_amount`、`share_amount` 分摊计算。ERP 提供商品链接、平台费和历史口径对账。[取数说明](code/price-v10.1/data_fetch/README.md)
+
 ### Feishu Reference Sheets and Schedules
 
 - **含赠质地表**：《历史机制套组规范命名底表》有两个相关页签。先看「质地」确认套组主品，再对照「质地+含赠」核对含赠品的完整组合。该页签已于 2026-11-22 导入 MC，共 4,007 条，保留 7 个原字段；`source_row` 对应飞书行号，`final_code_combination` 是完整编码组合。[主品质地页](https://g2bk4e3ep5.feishu.cn/wiki/IG0Dw7RHTivCRXk2XoycXtdfn4c?sheet=xlO0XY) · [质地+含赠页](https://g2bk4e3ep5.feishu.cn/wiki/IG0Dw7RHTivCRXk2XoycXtdfn4c?sheet=LbLPRY)

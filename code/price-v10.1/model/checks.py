@@ -62,9 +62,37 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     add("淘宝/天猫订单行数", log["orders_platform"], log["orders_platform"] > 0, f"platform_name 取值：{plat_vc}")
     add("重复 oid 行（已去重）", log["dup_oid_rows"], True, "金额只算一次，优惠描述合并")
     quantity_basis = log["order_quantity_basis"]
-    add("主品计件口径", quantity_basis, quantity_basis == "ERP num")
+    add("主品计件口径", quantity_basis, True)
     missing = P.dates[~(P.money["orders_gross"] > 0).any(axis=0)]
     add("全店无可建模订单的天数", len(missing), len(missing) == 0, "、".join(missing.strftime("%Y-%m-%d")))
+
+    source_checks = {}
+    wide = quantity_basis == "订单宽表主品编码位置"
+    if wide:
+        add("退款和实付来源", "订单 refund_status = 5 整笔扣回；实付取订单 share_amount", True)
+        add("宽表退款成功子单", log["order_refunds"], True)
+        add("宽表实付缺失子单", log["missing_order_paid"], log["missing_order_paid"] == 0, "缺实付的主品仍计件，退出极限价样本")
+        if agg is not None:
+            source = agg["source_day"].set_index("dt")["source_orders"]
+            source.index = pd.to_datetime(source.index)
+            source = pd.to_numeric(source)
+        else:
+            source = (o.loc[o["platform_name"].isin(cfg.scope.platforms)]
+                       .groupby(pd.to_datetime(o["pay_time"].str[:10], errors="coerce"))["oid"].nunique())
+        coverage = pd.DataFrame(index=P.dates)
+        coverage["source_orders"] = source.reindex(P.dates, fill_value=0)
+        sku_totals = pre["sku_day"].groupby("date")[["units_gross", "refund_units", "units"]].sum()
+        coverage = coverage.join(sku_totals).fillna(0)
+        coverage["status"] = np.select(
+            [coverage.source_orders.eq(0), coverage.units_gross.eq(0), coverage.units.eq(0)],
+            ["订单来源缺失", "有订单但无建模主品", "有毛件且全部退款"], default="有净件")
+        coverage.index.name = "date"
+        absent = coverage.index[coverage.source_orders.eq(0)]
+        add("订单来源缺失天数", len(absent), len(absent) == 0, "、".join(absent.strftime("%Y-%m-%d")))
+        residual = (coverage.units_gross - coverage.refund_units - coverage.units).abs().sum()
+        add("主品毛件减退款件与净件差额", residual, residual < 1e-6)
+        coverage.loc[absent, ["units_gross", "refund_units", "units"]] = np.nan
+        source_checks["order_source_by_day"] = coverage.reset_index()
 
     # ERP
     if tables.get("erp_detail") is not None:
@@ -73,25 +101,25 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
         add("ERP 明细重复 oid（已去重）", log.get("erp_detail_dup_oid", 0), log.get("erp_detail_dup_oid", 0) == 0)
         if "erp_main_match_rate" in log:
             add("ERP 明细 tid 在 ERP Main 中找到的比例", log["erp_main_match_rate"], log["erp_main_match_rate"] > 0.95)
-        add("预售未付尾款订单（已剔除）", log.get("presale_unpaid_orders", 0), True,
+        add("ERP 标记未付尾款（对账）" if wide else "预售未付尾款订单（已剔除）", log.get("presale_unpaid_orders", 0), True,
             f"金额 {log.get('presale_unpaid_amount', 0):,.0f} 元；规则：trade_status=20，或 =80 且 pay_status=1")
         r = log.get("erp_vs_order_share_equal_share")
         add("ERP share_amount 与订单表 share_amount 一致的订单占比", r, (r or 0) > 0.95,
-            f"收入以 ERP 为准；两者差额合计 {log.get('erp_vs_order_share_diff_amount', 0):,.0f} 元")
-        add("整单退款订单", log.get("refund_full_orders", 0), True, "按 refund_amount / share_amount（ERP）")
-        add("部分退款订单（按比例扣件数和金额）", log.get("refund_partial_orders", 0), True,
-            "旧口径（refund_status=5 整单）会漏掉这部分")
+            f"两者差额合计 {log.get('erp_vs_order_share_diff_amount', 0):,.0f} 元")
+        add("ERP 整单退款（对账）" if wide else "整单退款订单", log.get("refund_full_orders", 0), True, "按 refund_amount / share_amount（ERP）")
+        add("ERP 部分退款（对账）" if wide else "部分退款订单（按比例扣件数和金额）", log.get("refund_partial_orders", 0), True,
+            "按 ERP 退款比例识别")
         add("订单表 refund_status=5 但 ERP 退款金额为 0", log.get("refund_status5_but_erp_no_refund", 0),
-            log.get("refund_status5_but_erp_no_refund", 0) / n_tb < 0.01, "两边口径不一致，以 ERP 金额为准")
+            log.get("refund_status5_but_erp_no_refund", 0) / n_tb < 0.01, "记录两表退款状态差异")
         add("ERP 有退款但订单表 refund_status≠5", log.get("erp_refund_but_status_not5", 0), True, "多为部分退款")
         if "num_eq_main_items_share" in log:
             r = log["num_eq_main_items_share"]
             add("旧汇总的 ERP num 与编码位置数相等比例", r, True, "ERP num 是购买份数，编码位置数是一份的主品件数")
     else:
-        add("ERP 明细", "无", False, "无法剔除预售未付尾款、无法按金额处理部分退款、无 goods_id（达播无法匹配）")
+        add("ERP 明细", "无", False, "缺少 ERP 商品链接与平台费")
     if "orders_with_purchase_qty" in log:
         fallback = log["orders_with_main"] - log["orders_with_purchase_qty"]
-        add("ERP 购买份数缺失或无效的主品子单", fallback, fallback == 0, "按购买一份计算")
+        add("ERP 购买份数缺失或无效的主品子单", fallback, fallback == 0, "ERP 对账字段" if wide else "按购买一份计算")
         add("ERP 购买多份的主品子单", log["multi_pack_orders"], True)
         unresolved = log["multi_pack_unmapped_combos"]
         add("未命中主赠机制表的多份组合子单", unresolved, unresolved == 0,
@@ -252,4 +280,4 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     return dict(data_checks=checks, feature_coverage_by_year=feature_coverage_by_year(P),
                 refund_rate_by_month=mm.reset_index(), coupon_names=coupons,
                 expense_unmatched=pre.get("expense_unmatched", pd.DataFrame()), live_goods_map=pre["goods_map"],
-                num_vs_items=ex)
+                num_vs_items=ex, **source_checks)

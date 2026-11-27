@@ -10,7 +10,7 @@ import pandas as pd
 from data_fetch import __main__ as cli
 from data_fetch.config import Config
 from model import agg
-from model.config import Config as ModelConfig
+from model.config import AGG_DATA_DIR, Config as ModelConfig
 
 
 class FetchTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class FetchTests(unittest.TestCase):
                 month = path.stem[:7]
                 self.assertIn(f"pm BETWEEN '{month}' AND '{month}'", path.read_text())
             self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["start"], self.cfg.start)
-            self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["settings"]["order_quantity_version"], 1)
+            self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["settings"]["order_quantity_version"], 2)
 
     def test_model_rejects_mixed_order_quantity_exports(self):
         with TemporaryDirectory() as tmp:
@@ -43,10 +43,30 @@ class FetchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "主品计件口径不一致"):
                 agg.load_tables(cfg)
 
+    def test_v2_manifest_rejects_v1_rows(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for name in ("sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"):
+                version = 1 if name == "checks" else 2
+                (path / f"{name}.csv").write_text(f"gift_mapping_version,order_quantity_version\n1,{version}\n")
+            (path / "manifest.json").write_text(json.dumps(cli.manifest_for(self.cfg, [])))
+            cfg = ModelConfig()
+            cfg.source.data_dir = tmp
+            with self.assertRaisesRegex(ValueError, "主品计件口径不一致"):
+                agg.load_tables(cfg)
+
+    def test_erp_optional_with_transaction_schedule(self):
+        cfg = Config.load(cli.DEFAULT_CONFIG, {"tables": {**self.cfg.tables, "erp_detail": "", "erp_main": ""}})
+        self.assertNotIn("goods_map", cli.mc_sql.available(cfg))
+        self.assertIn("sku_day", cli.mc_sql.available(cfg))
+        sql = cli.sql_for(cfg, "sku_day", cfg.start, cfg.end)
+        self.assertIn(cfg.tables["orders"], sql)
+        self.assertNotIn(self.cfg.tables["erp_detail"], sql)
+
     def test_default_export_includes_backtest_period(self):
         cfg = Config.load(cli.DEFAULT_CONFIG, {})
         self.assertEqual((cfg.start, cfg.end), ("2024-01-01", "2026-09-30"))
-        self.assertEqual(Path(cfg.out), Path(ModelConfig().source.data_dir).parent / "data_agg")
+        self.assertEqual(Path(cfg.out), Path(AGG_DATA_DIR))
 
     def test_scope_summaries_excludes_later_goods_mapping_and_checks(self):
         cfg = ModelConfig()

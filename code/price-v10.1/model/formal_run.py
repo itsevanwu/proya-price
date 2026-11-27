@@ -16,6 +16,7 @@ import sys
 import time
 
 from . import runtime
+from .config import AGG_DATA_DIR
 
 BRANCH = "codex/optimize-rolling-forecast"
 ROOT = Path(__file__).resolve().parents[3]
@@ -475,7 +476,7 @@ def main():
     ap.add_argument("--out", type=Path)
     ap.add_argument("--variant", choices=VARIANTS, default="combined")
     ap.add_argument("--target-accept", type=float, default=.97, help="NUTS 步长适配的目标接受概率")
-    ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "input/data_agg")
+    ap.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / AGG_DATA_DIR)
     ap.add_argument("--worker-cutoff")
     ap.add_argument("--worker-end")
     ap.add_argument("--quick", action="store_true")
