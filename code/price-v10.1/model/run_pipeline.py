@@ -26,7 +26,8 @@ import numpy as np
 import pandas as pd
 
 from . import checks, features, io_loaders, preprocess
-from .config import AGG_DATA_DIR, LEGACY_AGG_DATA_DIR, INPUT_CHECKS_DIR, MODEL_RESULT_DIR, Config, apply_spec, spec_summary
+from .config import (AGG_DATA_DIR, INPUT_CHECKS_DIR, LEGACY_AGG_DATA_DIR, MODEL_RESULT_DIR,
+                     PREVIOUS_AGG_DATA_DIR, Config, apply_spec, spec_summary)
 
 TRAIN_START = "2024-01-01"
 TRAIN_END = "2025-12-31"
@@ -39,10 +40,10 @@ def _save(out: Path, name: str, df: pd.DataFrame):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
-    ap.add_argument("--data-dir", help="汇总默认 input/data_agg_v2，明细默认 input/data_raw")
+    ap.add_argument("--data-dir", help=f"汇总默认 {AGG_DATA_DIR}，明细默认 input/data_raw")
     ap.add_argument("--start")
     ap.add_argument("--end")
-    ap.add_argument("--out", help="建模默认 result/model；只做检查默认 input/out_checks_v2")
+    ap.add_argument("--out", help=f"建模默认 {MODEL_RESULT_DIR}，只做检查默认 {INPUT_CHECKS_DIR}")
     ap.add_argument("--quick", action="store_true", help="少量 MCMC 样本，用于跑通")
     ap.add_argument("--checks-only", action="store_true")
     ap.add_argument("--no-event-controls", action="store_true")
@@ -121,7 +122,7 @@ def main(argv=None):
     elif a.source == "agg":  # MaxCompute 汇总结果（fetch_mc.py 的输出）
         from . import agg
         end = a.end
-        project_inputs = {Path(path).resolve() for path in (AGG_DATA_DIR, LEGACY_AGG_DATA_DIR)}
+        project_inputs = {Path(path).resolve() for path in (AGG_DATA_DIR, PREVIOUS_AGG_DATA_DIR, LEGACY_AGG_DATA_DIR)}
         if not a.checks_only and end is None and Path(cfg.source.data_dir).resolve() in project_inputs:
             end = TRAIN_END  # 默认汇总也包含 2026 年留作回测的数据。
         tables = agg.load_tables(cfg, start=a.start, end=end, all_channels=a.all_channels)

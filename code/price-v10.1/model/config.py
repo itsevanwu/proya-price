@@ -6,10 +6,11 @@ from typing import Literal
 
 from .runtime import RuntimeConfig
 
-AGG_DATA_DIR = "./input/data_agg_v2"
+AGG_DATA_DIR = "./input/data_agg_1126"
+PREVIOUS_AGG_DATA_DIR = "./input/data_agg_v2"
 LEGACY_AGG_DATA_DIR = "./input/data_agg"
 RAW_DATA_DIR = "./input/data_raw"
-INPUT_CHECKS_DIR = "./input/out_checks_v2"
+INPUT_CHECKS_DIR = "./input/out_checks_1126"
 MODEL_RESULT_DIR = "./result/model"
 BACKTEST_RESULT_DIR = "./result/backtest"
 

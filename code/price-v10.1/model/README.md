@@ -87,7 +87,7 @@ bash run_a10.sh train --source agg --chain-batch 2 --reconstruction-batch 32 \
 
 ### 通用运行方式
 
-从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg_v2/`、`input/out_checks_v2/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
+从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg_1126/`、`input/out_checks_1126/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
 
 ```bash
 pip install "google-meridian==2.2.0" pandas numpy statsmodels pyarrow openpyxl sqlalchemy "plotly>=5"
@@ -150,9 +150,9 @@ pip install pyodps
 export ODPS_ACCESS_ID=... ODPS_ACCESS_KEY=... ODPS_PROJECT=... ODPS_ENDPOINT=...
 python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./input/data_agg_test   # 先拉一个月试
 python -m data_fetch
-# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 input/data_agg_v2/<名称>/<起始日>_<结束日>.csv
+# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 input/data_agg_1126/<名称>/<起始日>_<结束日>.csv
 python -m data_fetch --render-only --out ./input/sql_rendered
-# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 input/data_agg_v2/ 下）
+# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 input/data_agg_1126/ 下）
 python -m model.run_pipeline --source agg --checks-only
 python -m model.run_pipeline --source agg
 python -m model.backtest --source agg

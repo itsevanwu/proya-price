@@ -151,29 +151,38 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
 )""")
     ctes.append("o1 AS (SELECT * FROM o0 WHERE rn = 1)")
     if _has(cfg, "erp_detail"):
+        shop_col = ", CAST(shop_no AS STRING) AS shop_no" if cfg.erp_scoped_snapshot else ""
+        shop_group = ", shop_no" if cfg.erp_scoped_snapshot else ""
+        share_col = ", tid_share" if cfg.erp_scoped_snapshot else ""
         erp_f = [rng]
         ctes.append(f"""d0 AS (
-  SELECT CAST(oid AS STRING) AS oid, CAST(tid AS STRING) AS tid, {S('goods_id')} AS goods_id,
+  SELECT CAST(oid AS STRING) AS oid, CAST(tid AS STRING) AS tid{shop_col}{share_col}, {S('goods_id')} AS goods_id,
          {N('num')} AS qty, {N('share_amount')} AS erp_share, {N('refund_amount')} AS refund_amount,
          {N('refund_num')} AS refund_num, {N('trade_status')} AS trade_status,
          ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(tid AS STRING)) AS rn
   FROM {t['erp_detail']} {_where(cfg, 'erp_detail', *erp_f)}
 )""")
         ctes.append("d1 AS (SELECT * FROM d0 WHERE rn = 1)")
-        ctes.append("tidsum AS (SELECT tid, SUM(erp_share) AS tid_share FROM d1 GROUP BY tid)")
+        if cfg.erp_scoped_snapshot:
+            parent_share, share_join = "d.tid_share", ""
+        else:
+            ctes.append("tidsum AS (SELECT tid, SUM(erp_share) AS tid_share FROM d1 GROUP BY tid)")
+            parent_share, share_join = "ts.tid_share", " LEFT JOIN tidsum ts ON d.tid = ts.tid"
         if _has(cfg, "erp_main"):
             ctes.append(f"""m1 AS (
-  SELECT CAST(tid AS STRING) AS tid, MAX({N('pay_status')}) AS pay_status, MAX({N('platform_cost')}) AS platform_cost
-  FROM {t['erp_main']} {_where(cfg, 'erp_main')} GROUP BY CAST(tid AS STRING)
+  SELECT CAST(tid AS STRING) AS tid{shop_col}, MAX({N('pay_status')}) AS pay_status, MAX({N('platform_cost')}) AS platform_cost
+  FROM {t['erp_main']} {_where(cfg, 'erp_main')} GROUP BY CAST(tid AS STRING){shop_group}
 )""")
             mjoin = "LEFT JOIN m1 m ON d.tid = m.tid"
+            if cfg.erp_scoped_snapshot:
+                mjoin += " AND d.shop_no = m.shop_no"
             mcols = "m.pay_status, m.platform_cost"
         else:
             mjoin, mcols = "", "CAST(NULL AS DOUBLE) AS pay_status, CAST(NULL AS DOUBLE) AS platform_cost"
         ctes.append(f"""o2 AS (
   SELECT o.*, d.tid, d.goods_id, d.qty, d.erp_share, d.refund_amount, d.refund_num, d.trade_status, {mcols},
-         ts.tid_share, CASE WHEN d.tid IS NOT NULL THEN 1 ELSE 0 END AS has_erp
-  FROM o1 o LEFT JOIN d1 d ON o.oid = d.oid {mjoin} LEFT JOIN tidsum ts ON d.tid = ts.tid
+         {parent_share} AS tid_share, CASE WHEN d.tid IS NOT NULL THEN 1 ELSE 0 END AS has_erp
+  FROM o1 o LEFT JOIN d1 d ON o.oid = d.oid {mjoin}{share_join}
 )""")
     else:
         ctes.append("""o2 AS (

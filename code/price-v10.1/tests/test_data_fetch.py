@@ -30,6 +30,23 @@ class FetchTests(unittest.TestCase):
             self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["start"], self.cfg.start)
             self.assertEqual(json.loads((Path(tmp)/"manifest.json").read_text())["settings"]["order_quantity_version"], 2)
 
+    def test_new_orders_use_payment_date_and_erp_uses_shop_and_parent(self):
+        day = "2024-04-03"
+        sql = cli.sql_for(self.cfg, "sku_day", day, day)
+        order_cte = sql.split("o1 AS", 1)[0]
+        self.assertIn("proya_dataworks_dev.dwd_bly_multi_order_sku_product_s_1126", order_cte)
+        self.assertIn(f"BETWEEN '{day}' AND '{day}'", order_cte)
+        self.assertNotIn("pm BETWEEN", order_cte)
+        self.assertIn("d.tid_share AS tid_share", sql)
+        self.assertNotIn("tidsum", sql)
+        self.assertIn("d.tid = m.tid AND d.shop_no = m.shop_no", sql)
+
+        legacy_cfg = replace(self.cfg, erp_scoped_snapshot=False)
+        legacy = cli.sql_for(legacy_cfg, "sku_day", day, day)
+        self.assertNotIn("shop_no", legacy)
+        self.assertIn("SELECT tid, SUM(erp_share) AS tid_share", legacy)
+        self.assertNotIn("erp_scoped_snapshot", cli.manifest_for(legacy_cfg, [])["settings"])
+
     def test_model_rejects_mixed_order_quantity_exports(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)

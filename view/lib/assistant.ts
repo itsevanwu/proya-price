@@ -88,7 +88,7 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
           { label: "两种算法对照", value: diagnostics[3].value },
         ],
         points: [diagnostics[2].detail, "如果用这些结果做备货或估赠品费用，可以再对一遍同类活动的实销和成本。"],
-        source: { label: "查看结果可靠性", href: "/?tab=diagnostics" },
+        source: { label: "查看每日销量走势", href: "/?tab=fit#fit-heading" },
       };
     default:
       return {

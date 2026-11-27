@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, LayoutDashboard, MessagesSquare, SlidersHorizontal } from "lucide-react";
+import { LayoutDashboard, MessagesSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -25,7 +25,6 @@ export function Header() {
             </Link>
           ))}
         </nav>
-        <span className="demo-badge"><FlaskConical size={14} aria-hidden /> 演示数据</span>
       </div>
     </header>
   );

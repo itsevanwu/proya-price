@@ -160,7 +160,7 @@ def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
-    ap.add_argument("--data-dir", help="汇总默认 input/data_agg_v2，明细默认 input/data_raw")
+    ap.add_argument("--data-dir", help=f"汇总默认 {AGG_DATA_DIR}，明细默认 input/data_raw")
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--out", default=BACKTEST_RESULT_DIR)

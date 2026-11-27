@@ -1,9 +1,9 @@
 "use client";
 
-import { Activity, ArrowRight, CalendarDays, ChartNoAxesCombined, ChevronRight, Database, Gauge, ShieldCheck, TrendingUp, Waypoints } from "lucide-react";
+import { Activity, ArrowRight, ChevronRight, Database, Gauge, ShieldCheck, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { activities, contributions, dataChecks, diagnostics, getPerformance, model, promotionSignals, units, type Check, type FitMode, type Scope } from "@/lib/demo-data";
+import { activities, contributions, dataChecks, getPerformance, units, type Check, type FitMode, type Scope } from "@/lib/demo-data";
 import { integer, money, percent, shortDate, signed, tenThousands } from "@/lib/format";
 import { dashboardTabs, type DashboardTab } from "@/lib/navigation";
 import { Dropdown } from "./dropdown";
@@ -92,19 +92,17 @@ function FitPanel({ mode, setMode, scope, setScope }: { mode: FitMode; setMode: 
   );
 }
 
-function HealthPanel({ move }: { move: (tab: DashboardTab) => void }) {
+function HealthPanel({ onOpen }: { onOpen: () => void }) {
   const items = [
-    { label: "销售与活动记录", detail: "销量、投放、活动排期", status: "pass", tab: "data", icon: Database },
-    { label: "数据完整性", detail: `${dataPassCount} / ${dataChecks.length} 项数据检查通过`, status: "watch", tab: "data", icon: ShieldCheck },
-    { label: "多次计算是否一致", detail: "同一批数据得到相近结果", status: "pass", tab: "diagnostics", icon: Waypoints },
-    { label: "大促预测表现", detail: "部分大促日销量估得偏低", status: "watch", tab: "diagnostics", icon: ChartNoAxesCombined },
+    { label: "销售与活动记录", detail: "销量、投放、活动排期", status: "pass", icon: Database },
+    { label: "数据完整性", detail: `${dataPassCount} / ${dataChecks.length} 项数据检查通过`, status: "watch", icon: ShieldCheck },
   ] as const;
   return (
     <section className="panel health-panel" aria-labelledby="health-heading">
-      <div className="panel-header"><div><h2 id="health-heading">数据与结果检查</h2><p>哪些结果可用，哪些需要留意</p></div></div>
+      <div className="panel-header"><h2 id="health-heading">数据检查</h2></div>
       <div className="health-list">
-        {items.map(({ label, detail, status, tab, icon: Icon }) => (
-          <button className="health-item" key={label} type="button" onClick={() => move(tab)}>
+        {items.map(({ label, detail, status, icon: Icon }) => (
+          <button className="health-item" key={label} type="button" onClick={onOpen}>
             <span className="health-icon"><Icon size={17} aria-hidden /></span>
             <span className="health-copy"><strong>{label}</strong><small>{detail}</small></span>
             <Status status={status} />
@@ -193,23 +191,6 @@ function DataPanel() {
   );
 }
 
-function Diagnostics() {
-  return (
-    <div className="panel-stack">
-      <CheckTable checks={diagnostics} title="分析结果有什么需要留意" />
-      <section className="panel" aria-labelledby="promotion-heading">
-        <div className="panel-header"><div><h2 id="promotion-heading">不同促销做法对销量的影响</h2><p>结合这批活动记录看方向和把握程度</p></div></div>
-        <div className="table-scroll" role="region" aria-label="各类促销做法和销量的关系" tabIndex={0}>
-          <table>
-            <thead><tr><th scope="col">做法</th><th scope="col">常见销量变化</th><th scope="col">解读时留意</th></tr></thead>
-            <tbody>{promotionSignals.map((item) => <tr key={item.name}><th scope="row">{item.name}</th><td>{item.direction}</td><td className="table-note">{item.note}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 export function Dashboard({ initialTab }: { initialTab: DashboardTab }) {
   const [tab, setTab] = useState(initialTab);
   const [mode, setMode] = useState<FitMode>("training");
@@ -222,10 +203,6 @@ export function Dashboard({ initialTab }: { initialTab: DashboardTab }) {
           <h1>销售分析</h1>
           <p className="page-subtitle">看销量预测准不准，哪些促销多卖了商品、带来了利润。</p>
         </div>
-        <div className="run-meta">
-          <div><span className="run-dot" />{model.version}</div>
-          <div><CalendarDays size={14} aria-hidden />参考数据 {model.trainStart} 至 {model.trainEnd}</div>
-        </div>
       </header>
       <MetricCards />
       <nav className="dashboard-tabs" aria-label="看板主题">
@@ -234,13 +211,12 @@ export function Dashboard({ initialTab }: { initialTab: DashboardTab }) {
       {tab === "fit" && (
         <div className="overview-grid">
           <FitPanel mode={mode} setMode={setMode} scope={scope} setScope={setScope} />
-          <HealthPanel move={setTab} />
+          <HealthPanel onOpen={() => setTab("data")} />
         </div>
       )}
       {tab === "drivers" && <Drivers />}
-      {tab === "diagnostics" && <Diagnostics />}
       {tab === "data" && <DataPanel />}
-      <footer className="workspace-footer"><span>PROYA <i /> 营销分析工作台</span><span>经营分析演示</span></footer>
+      <footer className="workspace-footer"><span>PROYA <i /> 营销分析工作台</span></footer>
     </>
   );
 }

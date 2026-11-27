@@ -36,6 +36,7 @@ class Config:
     channel_cols: dict
     rules: Rules
     live_date_basis: str = "live_date"
+    erp_scoped_snapshot: bool = False
 
     @property
     def live_source_key(self) -> str:

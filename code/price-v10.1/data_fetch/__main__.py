@@ -115,6 +115,8 @@ def manifest_for(cfg, names):
                     paid_basis="orders.share_amount")
     if cfg.live_date_basis == "live_date":
         settings.pop("live_date_basis")  # 兼容使用旧版逐日排期生成的取数清单。
+    if not cfg.erp_scoped_snapshot:
+        settings.pop("erp_scoped_snapshot")  # 旧版配置可继续增量刷新既有 CSV。
     settings["project"] = os.environ.get("ODPS_PROJECT")
     settings["endpoint"] = os.environ.get("ODPS_ENDPOINT")
     return dict(schema_version=1, start=cfg.start, end=cfg.end, chunk=cfg.chunk,

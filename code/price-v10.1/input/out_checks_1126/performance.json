@@ -1,0 +1,9 @@
+{
+  "runtime": {},
+  "stages_seconds": {
+    "load": 2.29,
+    "preprocess_features_checks": 2.471
+  },
+  "peak_host_rss_mib": 549.1,
+  "total_seconds": 4.761
+}

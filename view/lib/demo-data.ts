@@ -1,7 +1,6 @@
 import { products } from "./products";
 
 export const model = {
-  version: "分析版本 V1",
   trainStart: "2024-01-01",
   trainEnd: "2025-12-31",
   testStart: "2026-01-01",
@@ -153,9 +152,3 @@ export const diagnostics: Check[] = [
   { name: "换一种算法对照", value: "4 项中 3 项同方向", status: "watch", detail: "两种算法对赠品效果的判断不同，建议结合活动记录核对。" },
 ];
 
-export const promotionSignals = [
-  { name: "商品直接降价", direction: "销量往往上升", note: "大促往往也会降价，最好对照相似活动的实销。" },
-  { name: "发券再优惠", direction: "销量往往上升", note: "销量增加时，还要算上每单少收的钱。" },
-  { name: "加赠品", direction: "暂时看不出固定方向", note: "优先核对赠品确实发出多少、每件成本是多少。" },
-  { name: "达人直播", direction: "销量往往上升", note: "判断赚不赚钱时，要把达人佣金和费用一起算进去。" },
-];

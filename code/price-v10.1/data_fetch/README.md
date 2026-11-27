@@ -10,16 +10,16 @@ python -m model.run_pipeline --source agg --data-dir ./input/data_agg_test --che
 
 在环境中设置 `ODPS_ACCESS_ID`、`ODPS_ACCESS_KEY`、`ODPS_PROJECT` 和 `ODPS_ENDPOINT`。只生成 SQL 时可以离线运行，无需凭据或 PyODPS。
 
-**日常配置**在同目录的 `config.toml`。直接运行 `python -m data_fetch` 使用这份文件，也可通过 `--config 其他文件.toml` 指定自己的配置。命令行日期优先，含首尾两天。订单和 ERP 明细的支付月分区会跟随日期切换，投放表的快照日期单独设置。默认订单源是既有历史快照，拉取新日期前应确认源表覆盖范围。
+**日常配置**在同目录的 `config.toml`。直接运行 `python -m data_fetch` 使用这份文件，也可通过 `--config 其他文件.toml` 指定自己的配置。命令行日期优先，含首尾两天。订单宽表按支付日筛选，ERP 明细的支付月分区随查询区间切换，投放表的快照日期单独设置。
 
-默认按支付日提取 2024-01-01 至 2026-09-30 的数据，包含滚动回测的测试期。订单和 ERP 使用 20261116 版快照，DBAS 使用 `ds='20261116'` 并按实际投放日期筛选。
+默认按支付日提取 2024-01-01 至 2026-09-30 的数据，包含滚动回测的测试期。订单使用 `proya_dataworks_dev.dwd_bly_multi_order_sku_product_s_1126`。ERP 用 2026-11-26 的原始主表和明细快照按新订单 `oid` 重建，保留同店同主单的其他 ERP 子单。平台费分摊基数在快照内按同店同主单预先计算，按月或拆小查询块时使用同一基数。对应的 SQL 在 [ERP 关联快照](rebuild_erp_20261127.sql)。DBAS 使用 `ds='20261116'` 并按实际投放日期筛选。
 
 ```bash
 python -m data_fetch
 python -m model.run_pipeline --source agg --checks-only
 ```
 
-取数结果写入 `input/data_agg_v2/`。检查结果写入 `input/out_checks_v2/`，其中 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。全店订单断日见 `data_checks.csv`。
+取数结果写入 `input/data_agg_1126/`。检查结果写入 `input/out_checks_1126/`，其中 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。全店订单断日见 `data_checks.csv`。复现上一批宽表结果时可显式指定 `--data-dir ./input/data_agg_v2`。
 
 ```bash
 python -m data_fetch --only gift_mapping --out ./input/data_raw

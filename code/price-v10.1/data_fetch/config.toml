@@ -4,17 +4,18 @@ end = "2026-09-30"
 platforms = ["淘宝", "天猫"]
 model_channels = []  # 保留淘宝/天猫的货架、自播及达播销量
 live_date_basis = "transaction_dates"
-out = "./input/data_agg_v2"
+erp_scoped_snapshot = true   # ERP 主单按店铺关联，分摊基数已在快照中按完整主单汇总
+out = "./input/data_agg_1126"
 brand = "Proya"
 ad_channel_keywords = ["天猫", "淘宝"]
 chunk = "month"  # month、half、week
 max_rows = 10000
 
-# 可选的 ERP、自播、达播表可以设为 ""。订单及 ERP 明细快照使用支付月分区。
+# 可选的 ERP、自播、达播表可以设为 ""。订单宽表无分区，ERP 明细快照按支付月分区。
 [tables]
-orders = "proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116"
-erp_detail = "proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116"
-erp_main = "proya_a.tmp_wxf_mmm_erp_main_v101_refresh_20261116"
+orders = "proya_dataworks_dev.dwd_bly_multi_order_sku_product_s_1126"
+erp_detail = "proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261127"
+erp_main = "proya_a.tmp_wxf_mmm_erp_main_v101_refresh_20261127"
 products = "proya_dataworks_dev.tmp_standard_product_data"
 promotions = "proya_a.tmp_wxf_promo_activity_clean_2024_2026"
 expense = "proya_dataworks.ads_bly_multi_multi_promote_dbas_price_search_s_d"
@@ -25,7 +26,6 @@ gift_mapping = "proya_a.ods_feishu_mechanism_texture_gift"
 
 # 程序按每个实际查询块自动填写 YYYY-MM，包括结果超限后拆出的小块。
 [month_partitions]
-orders = "pm"
 erp_detail = "pm"
 
 # 固定快照分区与上面的业务起止日期独立。
