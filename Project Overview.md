@@ -4,7 +4,7 @@
 
 ### MaxCompute Tables
 
-MC（MaxCompute / ODPS）默认项目为 `proya_a`。通过本机 `odpscmd` 查询，当前建模源表见下表和 [项目取数配置](code/price-v10.1/data_fetch/config.toml)。
+MC（MaxCompute / ODPS）默认项目为 `proya_a`。通过本机 `odpscmd` 查询，当前建模源表见下表和 [项目取数配置](code/price-v10.1/promo/data/fetch/config.toml)。
 
 | 数据      | 项目使用的 MC 表                                                             |
 | ------- | ---------------------------------------------------------------------- |
@@ -19,7 +19,7 @@ MC（MaxCompute / ODPS）默认项目为 `proya_a`。通过本机 `odpscmd` 查�
 | 达播挂播日维表 | `proya_a.tmp_wxf_mmm_live` |
 | 渠道活动排期（清洗后） | `proya_a.tmp_wxf_promo_activity_clean_2024_2026` |
 
-订单汇总版本 2 使用宽表的主品编码位置计件，按支付日整笔扣除退款状态 5 的子单。规范到手价与极限到手价分别由订单 `total_amount`、`share_amount` 分摊计算。ERP 提供商品链接、平台费和历史口径对账。[取数说明](code/price-v10.1/data_fetch/README.md)
+订单汇总版本 2 使用宽表的主品编码位置计件，按支付日整笔扣除退款状态 5 的子单。规范到手价与极限到手价分别由订单 `total_amount`、`share_amount` 分摊计算。ERP 提供商品链接、平台费和历史口径对账。[取数说明](code/price-v10.1/docs/取数说明.md)
 
 ### Feishu Reference Sheets and Schedules
 
