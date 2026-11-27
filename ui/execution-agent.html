@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f3f7">
+  <title>实时监控和反馈迭代 · PROYA 经营利润多智能体实时系统</title>
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="scenario-navigation.css">
+  <style>
+    :root {
+      --exec-actual: #23785f;
+      --exec-actual-soft: #eaf5f0;
+      --exec-forecast: #4f5bd5;
+      --exec-forecast-soft: #f0f1fc;
+      --exec-line: #e7e8ee;
+      --exec-muted: #858b9b;
+    }
+    .execution-main { width: min(100%, 1640px); padding: 37px clamp(18px, 3.7vw, 56px) 58px; }
+    .execution-intro { max-width: none; margin-bottom: 20px; }
+    .execution-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+    .execution-intro .page-title { font-size: clamp(27px, 2.6vw, 35px); }
+    .execution-intro .page-lede { max-width: 900px; margin-top: 10px; font-size: 14px; line-height: 1.7; color: var(--portal-muted); letter-spacing: 0; }
+    .forecast-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 18px 0 15px; border: 1px solid var(--exec-line); background: #fff; }
+    .forecast-kpi { min-height: 101px; padding: 14px 17px 13px; border-right: 1px solid var(--exec-line); border-top: 2px solid transparent; }
+    .forecast-kpi:last-child { border-right: 0; }
+    .forecast-kpi.actual { border-top-color: var(--exec-actual); }
+    .forecast-kpi.prediction { border-top-color: var(--exec-forecast); }
+    .forecast-kpi.interval { border-top-color: #9da3df; }
+    .forecast-kpi-label { margin-bottom: 9px; color: var(--portal-muted); font-size: 12px; }
+    .forecast-kpi-value { color: var(--portal-ink); font-size: clamp(20px, 2vw, 25px); line-height: 1.2; font-weight: 720; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .forecast-kpi.actual .forecast-kpi-value { color: var(--exec-actual); }
+    .forecast-kpi.prediction .forecast-kpi-value { color: var(--exec-forecast); }
+    .forecast-kpi.interval .forecast-kpi-value { font-size: clamp(18px, 1.9vw, 22px); }
+    .forecast-kpi-note { margin-top: 6px; color: #969baa; font-size: 11px; line-height: 1.45; }
+    .prediction-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; }
+    .prediction-panel, .model-panel { min-width: 0; border: 1px solid var(--exec-line); background: #fff; box-shadow: 0 1px 2px rgba(31, 34, 51, .035); }
+    .prediction-panel { overflow: hidden; }
+    .forecast-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 17px 19px 10px; }
+    .forecast-panel-head h2, .model-panel-head h2 { margin: 0; color: var(--portal-ink); font-size: 15px; font-weight: 700; }
+    .forecast-panel-head p, .model-panel-head p { margin: 6px 0 0; color: var(--portal-muted); font-size: 11px; line-height: 1.6; }
+    .observation-tag { flex: 0 0 auto; padding: 5px 8px; border-radius: 5px; background: var(--exec-actual-soft); color: var(--exec-actual); font-size: 11px; font-weight: 700; }
+    .forecast-chart-frame { padding: 0 9px; }
+    .forecast-chart { display: block; width: 100%; height: auto; max-height: 420px; overflow: visible; }
+    .forecast-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 17px; padding: 3px 19px 14px; color: var(--portal-muted); font-size: 11px; }
+    .forecast-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+    .legend-line { width: 22px; height: 0; border-top: 2px solid; }
+    .legend-line.actual-line { border-color: var(--exec-actual); }
+    .legend-line.forecast-line { border-color: var(--exec-forecast); border-top-style: dashed; }
+    .legend-line.baseline-line { border-color: #a6a9b6; border-top-style: dotted; }
+    .legend-band { width: 20px; height: 9px; border: 1px solid #c9ccf0; border-radius: 2px; background: #e7e8fa; }
+    .simulation-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 15px; padding: 12px 18px; border-top: 1px solid var(--exec-line); border-bottom: 1px solid var(--exec-line); background: #fafbfe; }
+    .simulation-step { display: flex; align-items: center; gap: 9px; color: var(--portal-muted); font-size: 12px; font-weight: 650; }
+    .simulation-select { min-height: 34px; padding: 0 9px; border: 1px solid #dfe0e8; border-radius: 5px; background: #fff; color: var(--portal-ink); font: inherit; font-size: 11px; }
+    .simulation-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .execution-btn { min-height: 34px; padding: 0 11px; border: 1px solid #dfe0e8; border-radius: 5px; background: #fff; color: var(--portal-muted); font: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+    .execution-btn:hover { border-color: #c3c6d8; background: #f7f8fc; color: var(--portal-ink); }
+    .execution-btn.primary { border-color: var(--exec-forecast); background: var(--exec-forecast); color: #fff; }
+    .execution-btn.primary:hover { border-color: #404cc2; background: #404cc2; }
+    .execution-btn:disabled { cursor: not-allowed; opacity: .48; }
+    .table-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px 9px; }
+    .table-heading h3 { margin: 0; font-size: 13px; font-weight: 700; }
+    .table-heading span { color: #969baa; font-size: 10px; }
+    .forecast-table-wrap { overflow-x: auto; padding: 0 12px 11px; }
+    .forecast-table { width: 100%; min-width: 690px; border-collapse: collapse; font-size: 11px; }
+    .forecast-table th, .forecast-table td { padding: 9px 9px; border-bottom: 1px solid #f0f1f6; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .forecast-table th { background: #fafbfd; color: #7c8191; font-size: 10px; font-weight: 650; }
+    .forecast-table th:first-child, .forecast-table td:first-child { text-align: left; }
+    .forecast-table tbody tr:last-child td { border-bottom: 0; }
+    .forecast-table tbody tr:hover td { background: #fafbff; }
+    .actual-value { color: var(--exec-actual); font-weight: 700; }
+    .forecast-value { color: var(--exec-forecast); font-weight: 700; }
+    .baseline-value { color: #8f94a2; }
+    .table-dash { color: #afb3bf; }
+    .day-state { display: inline-flex; padding: 3px 6px; border-radius: 4px; font-size: 10px; font-weight: 650; }
+    .day-state.done { background: var(--exec-actual-soft); color: var(--exec-actual); }
+    .day-state.next { background: #fff3de; color: #986319; }
+    .day-state.future { background: var(--exec-forecast-soft); color: #555fbe; }
+    .mock-input { width: 72px; min-height: 28px; padding: 3px 6px; border: 1px solid #aeb4ea; border-radius: 4px; color: var(--exec-actual); text-align: right; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .model-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 20px 20px 16px; border-bottom: 1px solid var(--exec-line); }
+    .model-panel-head h2 { font-size: 18px; }
+    .model-panel-head p { max-width: 800px; font-size: 12px; }
+    .model-panel-body { padding: 18px 20px 20px; }
+    .parameter-grid { display: grid; grid-template-columns: 1.1fr 1fr 1.08fr; gap: 22px; align-items: start; }
+    .parameter-group { min-width: 0; }
+    .parameter-group + .parameter-group { border-left: 1px solid var(--exec-line); padding-left: 22px; }
+    .parameter-group h3 { margin: 0; color: var(--portal-ink); font-size: 14px; font-weight: 700; }
+    .parameter-group-note { min-height: 36px; margin: 6px 0 14px; color: var(--portal-muted); font-size: 11px; line-height: 1.65; }
+    .spu-summary { margin-bottom: 15px; padding: 13px 12px; border: 1px solid #dedff7; border-radius: 6px; background: var(--exec-forecast-soft); }
+    .spu-summary-label { margin-bottom: 11px; color: #40499c; font-size: 12px; font-weight: 700; }
+    .parameter-comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .parameter-comparison-item { min-width: 0; }
+    .parameter-caption { display: block; margin-bottom: 5px; color: #7d81a2; font-size: 10px; }
+    .parameter-value { color: #777c91; font-size: 18px; font-weight: 720; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .parameter-current { color: var(--exec-forecast); font-weight: 720; }
+    .parameter-delta { color: #687086; font-weight: 650; }
+    .parameter-muted { color: #969baa; font-weight: 500; }
+    .parameter-table-wrap { overflow-x: auto; }
+    .parameter-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .parameter-table th, .parameter-table td { padding: 10px 4px; border-bottom: 1px solid #f0f1f6; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .parameter-table th { color: #8b8f9d; font-size: 10px; font-weight: 600; }
+    .parameter-table th:first-child, .parameter-table td:first-child { text-align: left; padding-left: 0; }
+    .parameter-table th:last-child, .parameter-table td:last-child { padding-right: 0; }
+    .parameter-table tbody th { color: var(--portal-ink); font-size: 11px; font-weight: 500; }
+    .parameter-table tbody tr:last-child td, .parameter-table tbody tr:last-child th { border-bottom: 0; }
+    .parameter-note { margin: 10px 0 0; color: #969baa; font-size: 10px; line-height: 1.65; }
+    .model-update { margin-top: 20px; padding: 11px 13px; border: 1px solid #d9ebe2; border-radius: 5px; background: #f1f8f4; color: #4c7160; font-size: 11px; line-height: 1.65; }
+    .model-update strong { display: block; margin-bottom: 3px; color: var(--exec-actual); font-size: 11px; }
+    .model-diagnostics { margin-top: 14px; border-top: 1px solid var(--exec-line); }
+    .model-diagnostics summary, .observed-details summary { padding: 13px 0; color: #687086; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .diagnostic-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 2px 0 6px; }
+    .diagnostic-item { padding: 10px 12px; background: #fafbfd; border-radius: 4px; }
+    .diagnostic-item dt { margin: 0 0 6px; color: #8c92a1; font-size: 10px; }
+    .diagnostic-item dd { margin: 0; color: #626a81; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .model-caveat { margin: 7px 0 0; color: #898e9c; font-size: 10px; line-height: 1.65; }
+    .observed-details { border-top: 1px solid var(--exec-line); }
+    .observed-details summary { color: var(--portal-ink); }
+    .observed-description { margin: 0 0 12px; color: var(--portal-muted); font-size: 11px; line-height: 1.6; }
+    .observed-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap; margin-bottom: 12px; }
+    .observed-edit-controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .model-edit { display: inline-flex; align-items: center; gap: 7px; color: var(--portal-muted); font-size: 11px; cursor: pointer; }
+    .model-edit input { margin: 0; accent-color: var(--exec-forecast); }
+    .observed-table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--exec-line); border-radius: 4px; }
+    .observed-table { min-width: 690px; }
+    .observed-table thead th { position: sticky; top: 0; z-index: 1; background: #f5f7fb; }
+    .observed-table th:nth-child(2), .observed-table td:nth-child(2) { text-align: left; }
+    .execution-btn:focus-visible, .simulation-select:focus-visible, .mock-input:focus-visible, summary:focus-visible, .model-edit input:focus-visible { outline: 2px solid var(--exec-forecast); outline-offset: 3px; }
+    .execution-boundaries { margin-top: 26px; padding: 16px 18px 14px; border: 1px solid var(--exec-line); background: #fff; }
+    .execution-boundaries h2 { margin: 0; font-size: 14px; }
+    .execution-authorization-summary { margin: 0 0 20px; padding: 15px 18px; border: 1px solid #d9dff0; background: #f7f8fe; color: #606b83; font-size: 12px; line-height: 1.7; }
+    .execution-authorization-summary strong { color: #4f5bd5; font-size: 14px; }
+    .execution-authorization-summary p { margin: 7px 0; }
+    .execution-boundaries > p { margin: 6px 0 12px; color: var(--portal-muted); font-size: 11px; line-height: 1.6; }
+    .execution-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--exec-line); }
+    .execution-step { padding: 12px 13px 2px 0; }
+    .execution-step + .execution-step { padding-left: 14px; border-left: 1px solid var(--exec-line); }
+    .execution-step strong { display: block; margin-bottom: 4px; font-size: 11px; }
+    .execution-step span { color: var(--portal-muted); font-size: 10px; line-height: 1.55; }
+    .execution-footnote { margin: 11px 0 0; color: #8d92a0; font-size: 10px; line-height: 1.6; }
+    @media (max-width: 1100px) {
+      .parameter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+      .parameter-group:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--exec-line); padding: 18px 0 0; }
+      .parameter-group:last-child .parameter-group-note { min-height: 0; }
+      .parameter-group:last-child .parameter-table { max-width: 700px; }
+    }
+    @media (max-width: 760px) {
+      .parameter-grid { grid-template-columns: 1fr; }
+      .parameter-group + .parameter-group { border-left: 0; border-top: 1px solid var(--exec-line); padding: 18px 0 0; }
+      .parameter-group-note { min-height: 0; }
+      .parameter-group:last-child .parameter-table { max-width: none; }
+      .diagnostic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .execution-main { padding: 27px 14px 38px; }
+      .execution-title-row { align-items: flex-start; flex-direction: column; gap: 11px; }
+      .execution-intro .page-lede { font-size: 13px; }
+      .forecast-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .forecast-kpi { min-height: 88px; padding: 11px 12px; }
+      .forecast-kpi:nth-child(2) { border-right: 0; }
+      .forecast-kpi:nth-child(n+3) { border-top-width: 1px; }
+      .forecast-kpi-value { font-size: 20px; }
+      .forecast-kpi.interval .forecast-kpi-value { font-size: 18px; }
+      .forecast-panel-head { padding: 14px 13px 9px; }
+      .forecast-panel-head p { max-width: 42ch; }
+      .observation-tag { font-size: 10px; }
+      .forecast-chart-frame { padding: 0 2px; }
+      .forecast-legend { gap: 8px 12px; padding: 4px 13px 12px; font-size: 10px; }
+      .simulation-controls { align-items: flex-start; padding: 11px 12px; }
+      .simulation-actions { width: 100%; }
+      .simulation-actions .execution-btn { flex: 1; }
+      .table-heading { align-items: flex-start; flex-direction: column; gap: 4px; padding: 12px 13px 8px; }
+      .forecast-table-wrap { padding-right: 8px; padding-left: 8px; }
+      .model-panel-head { padding: 16px 13px 13px; }
+      .model-panel-body { padding: 13px; }
+      .observed-controls, .observed-edit-controls { align-items: flex-start; flex-direction: column; }
+      .execution-boundaries { padding: 14px 13px; }
+      .execution-steps { grid-template-columns: 1fr; }
+      .execution-step, .execution-step + .execution-step { padding: 10px 0; border-left: 0; }
+      .execution-step + .execution-step { border-top: 1px solid var(--exec-line); }
+    }
+  </style>
+</head>
+<body class="execution-page" data-page="execution">
+  <div id="portalNavMount"></div>
+  <main class="page-main execution-main">
+    <header class="page-intro execution-intro">
+      <div id="scenarioContextMount"></div>
+      <div class="execution-title-row">
+        <div>
+          <h1 class="page-title">实时监控和反馈迭代</h1>
+          <p class="page-lede">历史样本与每日 SKU × 渠道销量回流，更新价格、广告、促销及渠道参数，再汇总为 SPU 的 7 天销量预测。</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="execution-authorization-summary" id="executionAuthorizationSummary" aria-label="当前经营授权" aria-live="polite"></section>
+    <section class="execution-authorization-summary" id="executionExperimentSummary" aria-label="当前实验上下文" hidden></section>
+
+    <section class="forecast-kpis" aria-label="SPU 总销量预测摘要">
+      <div class="forecast-kpi actual"><div class="forecast-kpi-label" id="latestLabel">最新实际销量 · Day3</div><div class="forecast-kpi-value" id="latestActual">—</div><div class="forecast-kpi-note">最近一个已观测日</div></div>
+      <div class="forecast-kpi prediction"><div class="forecast-kpi-label" id="nextLabel">下一天预测 · Day4</div><div class="forecast-kpi-value" id="nextForecast">—</div><div class="forecast-kpi-note">使用当前已观测数据重算</div></div>
+      <div class="forecast-kpi prediction"><div class="forecast-kpi-label" id="day7Label">Day7 当前预测</div><div class="forecast-kpi-value" id="day7Forecast">—</div><div class="forecast-kpi-note" id="day7Trend">各 SKU、各渠道预测加总</div></div>
+      <div class="forecast-kpi interval"><div class="forecast-kpi-label" id="intervalLabel">Day7 示意预测区间</div><div class="forecast-kpi-value" id="day7Interval">—</div><div class="forecast-kpi-note">区间宽度随预测步长变化</div></div>
+    </section>
+
+    <div class="prediction-layout">
+      <section class="prediction-panel" aria-labelledby="forecast-heading">
+        <div class="forecast-panel-head">
+          <div>
+            <h2 id="forecast-heading">Day1–Day7 SPU 总销量预测</h2>
+            <p id="chartDescription">绿色为已回流的 SPU 总销量；紫色为参数更新后的预测与示意区间；灰色为固定初始预测基线。</p>
+          </div>
+          <span class="observation-tag" id="observationTag">已观测 3 / 7 天</span>
+        </div>
+        <div class="forecast-chart-frame"><svg class="forecast-chart" id="forecastChart" viewBox="0 0 920 382" role="img" aria-label="Day1 到 Day7 的 SPU 总实际销量、预测值与示意预测区间"></svg></div>
+        <div class="forecast-legend" aria-label="图例">
+          <span class="forecast-legend-item"><i class="legend-line actual-line"></i>实际销量</span>
+          <span class="forecast-legend-item"><i class="legend-line forecast-line"></i>更新后的预测</span>
+          <span class="forecast-legend-item"><i class="legend-band"></i>示意预测区间</span>
+          <span class="forecast-legend-item"><i class="legend-line baseline-line"></i>初始预测基线</span>
+        </div>
+        <div class="simulation-controls">
+          <label class="simulation-step" for="asOf">已结束至
+            <select class="simulation-select" id="asOf" aria-label="选择已结束至第几天">
+              <option value="1">Day1</option><option value="2">Day2</option><option value="3" selected>Day3</option><option value="4">Day4</option><option value="5">Day5</option><option value="6">Day6</option><option value="7">Day7</option>
+            </select>
+          </label>
+          <div class="simulation-actions">
+            <button class="execution-btn primary" type="button" id="advanceDay">推进一天</button>
+            <button class="execution-btn" type="button" id="restartDemo">重置</button>
+          </div>
+        </div>
+        <div class="table-heading"><h3>逐日预测明细</h3><span>已发生日期的当前模型值为拟合值；尚未发生日期为预测值</span></div>
+        <div class="forecast-table-wrap">
+          <table class="forecast-table">
+            <thead><tr><th scope="col">日期</th><th scope="col">实际销量</th><th scope="col">初始预测</th><th scope="col">当前模型值</th><th scope="col">预测区间</th><th scope="col">状态</th></tr></thead>
+            <tbody id="forecastRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="model-panel" aria-labelledby="model-heading">
+        <div class="model-panel-head">
+          <div><h2 id="model-heading">模型参数重估</h2><p>历史样本 + 每日 SKU × 渠道回流 → 参数重估 → 7 天 SPU 销量预测</p></div>
+        </div>
+        <div class="model-panel-body">
+          <div class="parameter-grid">
+            <section class="parameter-group" aria-labelledby="price-parameter-heading">
+              <h3 id="price-parameter-heading">价格弹性</h3>
+              <p class="parameter-group-note">其他条件不变，价格上涨 1%，销量约变化「弹性数值」%。负值表示销量下降。</p>
+              <div class="spu-summary" id="spuParameter" aria-label="SPU 总价格弹性"></div>
+              <div class="parameter-table-wrap">
+                <table class="parameter-table" aria-label="不同 SKU 的价格弹性">
+                  <thead><tr><th scope="col">SKU</th><th scope="col">上次估计</th><th scope="col">本次估计</th><th scope="col">变化</th></tr></thead>
+                  <tbody id="skuParameterRows"></tbody>
+                </table>
+              </div>
+              <p class="parameter-note">SPU 总弹性按同一 7 天计划中各 SKU 的预测销量加权，表示各 SKU 价格同比例变化时的总体响应，不与 SKU 弹性重复叠加。</p>
+            </section>
+            <section class="parameter-group" aria-labelledby="driver-parameter-heading">
+              <h3 id="driver-parameter-heading">广告与促销</h3>
+              <p class="parameter-group-note">分开估计投入响应与促销机制，避免重复计入降价效果。</p>
+              <div class="parameter-table-wrap">
+                <table class="parameter-table" aria-label="站内广告与促销拉动系数">
+                  <thead><tr><th scope="col">参数</th><th scope="col">上次估计</th><th scope="col">本次估计</th><th scope="col">变化</th></tr></thead>
+                  <tbody id="driverParameterRows"></tbody>
+                </table>
+              </div>
+              <p class="parameter-note">站内广告：其他条件不变，投入增加 1%，销量约增加「系数数值」%。<br>促销：在相同价格、广告投入下，促销机制对应的销量提升。</p>
+            </section>
+            <section class="parameter-group" aria-labelledby="channel-parameter-heading">
+              <h3 id="channel-parameter-heading">渠道差异</h3>
+              <p class="parameter-group-note">相同条件下，各渠道相对淘宝／天猫直营的销量水平。</p>
+              <div class="parameter-table-wrap">
+                <table class="parameter-table" aria-label="不同渠道的销量系数">
+                  <thead><tr><th scope="col">渠道</th><th scope="col">上次估计</th><th scope="col">本次估计</th><th scope="col">变化</th></tr></thead>
+                  <tbody id="channelParameterRows"></tbody>
+                </table>
+              </div>
+              <p class="parameter-note">淘宝／天猫直营为基准渠道，系数固定为 1.00。</p>
+            </section>
+          </div>
+
+          <div class="model-update" aria-live="polite"><strong id="updateTitle">最近一次参数更新 · Day3</strong><span id="updateText">已回流的 SKU × 渠道明细参与参数重估，并更新后续 SPU 销量预测。</span></div>
+
+          <details class="model-diagnostics">
+            <summary>样本与拟合诊断</summary>
+            <dl class="diagnostic-grid">
+              <div class="diagnostic-item"><dt>历史样本</dt><dd id="historySampleCount">—</dd></div>
+              <div class="diagnostic-item"><dt>新增回流样本</dt><dd id="newSampleCount">—</dd></div>
+              <div class="diagnostic-item"><dt>参与重估的总样本</dt><dd id="parameterCount">—</dd></div>
+              <div class="diagnostic-item"><dt>拟合误差 RMSE</dt><dd id="parameterRmse">—</dd></div>
+            </dl>
+            <p class="model-caveat">阴影为根据拟合误差与预测步长构造的示意范围，不代表经过校准的置信区间。</p>
+          </details>
+
+          <details class="observed-details">
+            <summary>已回流明细 · SKU × 渠道</summary>
+            <p class="observed-description">查看每日价格、站内广告投入、促销状态与净销量。开启编辑后，可修改已观测日的净销量并重新估计参数。</p>
+            <div class="observed-controls">
+              <label class="simulation-step" for="observedDaySelect">回流日期 <select class="simulation-select" id="observedDaySelect"></select></label>
+              <div class="observed-edit-controls">
+                <label class="model-edit" for="editMode"><input type="checkbox" id="editMode"><span>编辑净销量</span></label>
+                <button class="execution-btn" type="button" id="restoreActuals">恢复初始销量</button>
+              </div>
+            </div>
+            <div class="observed-table-wrap">
+              <table class="forecast-table observed-table" aria-label="已观测日期的 SKU 与渠道回流记录">
+                <thead><tr><th scope="col">SKU</th><th scope="col">渠道</th><th scope="col">成交价（元）</th><th scope="col">站内广告投入（元）</th><th scope="col">促销</th><th scope="col">净销量（件）</th></tr></thead>
+                <tbody id="observedRows"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <section class="execution-boundaries" aria-labelledby="execution-boundary-heading">
+      <h2 id="execution-boundary-heading">执行边界仍由经营者掌握</h2>
+      <div class="execution-steps">
+        <div class="execution-step"><strong>范围授权 + 启动审批</strong><span>经营者先批准预算、渠道与期限，再确认具体启动方案。</span></div>
+        <div class="execution-step"><strong>Agent 范围内调配</strong><span>保持活动、商品、价格与玩法，满足约束且预计增利的预算调整可推进。</span></div>
+        <div class="execution-step"><strong>超界暂停新增动作</strong><span>超预算、触及亏损边界或改变范围时进入复核；已批准方案与原预测快照保留。</span></div>
+      </div>
+      <p class="execution-footnote">授权包与审批记录在本浏览器保留；投放平台尚未连接。</p>
+    </section>
+
+    <div class="page-actions">
+      <a class="page-action" href="decision-agent.html">返回决策 Agent</a>
+      <a class="page-action" href="data.html">查看数据范围</a>
+    </div>
+  </main>
+  <script src="portal-nav.js"></script>
+  <script src="data.js"></script>
+  <script src="scenario-navigation.js"></script>
+  <script src="execution-model.js"></script>
+  <script src="execution-forecast.js"></script>
+  <script src="authorization-store.js"></script>
+  <script src="authorization-context.js"></script>
+  <script src="experiment-store.js"></script>
+  <script src="experiment-context.js"></script>
+</body>
+</html>

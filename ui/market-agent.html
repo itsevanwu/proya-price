@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f3f7">
+  <title>市场 Agent · PROYA 经营利润多智能体实时系统</title>
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="scenario-navigation.css">
+  <style>
+    :root {
+      --market-actual: #26775f;
+      --market-actual-soft: #edf6f1;
+      --market-model: #4f5bd5;
+      --market-model-soft: #f0f1fc;
+      --market-amber: #a87927;
+      --market-amber-soft: #fff5e3;
+      --market-line: #e7e8ee;
+      --market-muted: #858b9b;
+    }
+    .market-main { width: min(100%, 1640px); padding: 34px clamp(18px, 3.5vw, 52px) 54px; }
+    .market-intro { max-width: none; margin-bottom: 18px; }
+    .market-intro-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .market-intro .page-title { color: var(--portal-brand); font-size: clamp(27px, 2.7vw, 36px); }
+    .market-intro .page-lede { max-width: 900px; margin-top: 9px; color: var(--portal-muted); font-size: 14px; line-height: 1.7; letter-spacing: 0; }
+    .market-workbench { border: 1px solid var(--market-line); background: #fff; }
+    .market-context { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr .8fr; gap: 10px; padding: 13px 15px; border-bottom: 1px solid var(--market-line); background: #fafbfe; }
+    .market-control { min-width: 0; }
+    .market-control label { display: block; margin-bottom: 5px; color: #777d8c; font-size: 10px; font-weight: 650; }
+    .market-select { width: 100%; min-height: 35px; padding: 0 9px; border: 1px solid #dfe0e8; border-radius: 5px; background: #fff; color: var(--portal-ink); font: inherit; font-size: 11px; }
+    .market-tabs { display: flex; gap: 2px; overflow-x: auto; padding: 0 12px; border-bottom: 1px solid var(--market-line); scrollbar-width: none; }
+    .market-tabs::-webkit-scrollbar { display: none; }
+    .market-tab { position: relative; min-height: 43px; flex: 0 0 auto; padding: 0 13px; border: 0; background: transparent; color: #767c8b; font: inherit; font-size: 11px; cursor: pointer; }
+    .market-tab[aria-selected="true"] { color: var(--market-model); font-weight: 700; }
+    .market-tab[aria-selected="true"]::after { position: absolute; right: 10px; bottom: -1px; left: 10px; height: 2px; content: ""; background: var(--market-model); }
+    .market-tab:hover { color: var(--portal-ink); }
+    .plan-context { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--market-line); }
+    .plan-context-copy { min-width: 0; }
+    .plan-context-title { color: var(--portal-ink); font-size: 12px; font-weight: 700; }
+    .plan-context-detail { margin-top: 4px; color: #858b9b; font-size: 10px; line-height: 1.5; }
+    .plan-price { flex: 0 0 auto; color: var(--market-model); font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .market-content { min-height: 430px; padding: 16px; }
+    .market-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; border: 1px solid var(--market-line); background: #fff; }
+    .market-kpi { min-height: 82px; padding: 11px 14px; border-top: 2px solid #d9dcf5; border-right: 1px solid var(--market-line); }
+    .market-kpi:last-child { border-right: 0; }
+    .market-kpi.actual { border-top-color: var(--market-actual); }
+    .market-kpi.model { border-top-color: var(--market-model); }
+    .market-kpi-label { color: var(--portal-muted); font-size: 10px; }
+    .market-kpi-value { margin-top: 5px; color: var(--portal-ink); font-size: 21px; line-height: 1.15; font-weight: 720; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+    .market-kpi.actual .market-kpi-value { color: var(--market-actual); }
+    .market-kpi.model .market-kpi-value { color: var(--market-model); }
+    .market-kpi-note { margin-top: 4px; color: #969baa; font-size: 9px; }
+    .market-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, .9fr); gap: 13px; align-items: start; }
+    .market-panel { min-width: 0; border: 1px solid var(--market-line); background: #fff; }
+    .market-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 13px 15px 10px; border-bottom: 1px solid #eff0f4; }
+    .market-panel-head h2, .market-panel-head h3 { margin: 0; color: var(--portal-ink); font-size: 13px; font-weight: 700; }
+    .market-panel-head p { margin: 4px 0 0; color: var(--market-muted); font-size: 10px; line-height: 1.5; }
+    .market-chart-wrap { padding: 9px 10px 11px; }
+    .market-chart { display: block; width: 100%; height: auto; overflow: visible; }
+    .market-legend { display: flex; flex-wrap: wrap; gap: 7px 15px; padding: 2px 14px 12px; color: var(--portal-muted); font-size: 9px; }
+    .market-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .market-swatch { width: 17px; height: 0; border-top: 2px solid; }
+    .market-swatch.actual { border-color: var(--market-actual); }
+    .market-swatch.model { border-color: var(--market-model); border-top-style: dashed; }
+    .market-swatch.alt { border-color: #c79a4b; border-top-style: dotted; }
+    .market-table-wrap { overflow-x: auto; }
+    .market-table { width: 100%; min-width: 610px; border-collapse: collapse; }
+    .market-table th, .market-table td { padding: 8px 10px; border-top: 1px solid #f0f1f6; text-align: right; white-space: nowrap; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .market-table th { background: #fafbfd; color: #7c8191; font-size: 9px; font-weight: 650; }
+    .market-table th:first-child, .market-table td:first-child { text-align: left; }
+    .market-table td:first-child { color: var(--portal-ink); font-weight: 650; }
+    .market-table tbody tr:hover td { background: #fafbff; }
+    .market-bar-list { padding: 3px 14px 12px; }
+    .market-bar-row { display: grid; grid-template-columns: minmax(85px, .9fr) minmax(60px, 1.5fr) auto; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #f1f2f6; }
+    .market-bar-row:last-child { border-bottom: 0; }
+    .market-bar-label { overflow: hidden; color: var(--portal-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .market-bar-track { height: 6px; background: #f0f1f6; }
+    .market-bar-fill { height: 100%; background: #858de0; }
+    .market-bar-value { color: var(--portal-ink); font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .market-note { margin: 10px 1px 0; color: #898e9c; font-size: 10px; line-height: 1.6; }
+    .market-inline-badge { display: inline-flex; padding: 3px 6px; background: var(--market-model-soft); color: #5059b4; font-size: 9px; font-weight: 650; white-space: nowrap; }
+    .market-state-badge { display: inline-flex; padding: 3px 6px; background: var(--market-actual-soft); color: var(--market-actual); font-size: 9px; font-weight: 650; white-space: nowrap; }
+    .market-control-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 11px 14px; border-bottom: 1px solid var(--market-line); background: #fafbfe; }
+    .market-control-line label { color: var(--portal-muted); font-size: 10px; font-weight: 650; }
+    .market-control-line select { min-height: 30px; padding: 0 8px; border: 1px solid #dfe0e8; border-radius: 4px; background: #fff; color: var(--portal-ink); font: inherit; font-size: 10px; }
+    .scenario-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, .85fr); gap: 13px; align-items: start; }
+    .scenario-current { margin-bottom: 14px; }
+    .scenario-current .market-kpis { margin-bottom: 0; border: 0; }
+    .scenario-same-price { margin: 0; padding: 11px 14px; border-top: 1px solid var(--market-line); background: var(--market-actual-soft); color: #32634f; font-size: 11px; line-height: 1.7; }
+    .scenario-exploration-note { margin: 0; padding: 11px 14px; border-bottom: 1px solid #f0e6ce; background: var(--market-amber-soft); color: #8b6a30; font-size: 10px; line-height: 1.7; }
+    .scenario-control { padding: 14px 15px; border-bottom: 1px solid var(--market-line); }
+    .scenario-range-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .scenario-range-label { color: var(--portal-muted); font-size: 11px; font-weight: 650; }
+    .scenario-range-value { color: var(--market-model); font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums; }
+    input[type="range"].market-range { width: 100%; margin: 12px 0 4px; accent-color: var(--market-model); cursor: pointer; }
+    .range-labels { display: flex; justify-content: space-between; color: #969baa; font-size: 9px; }
+    .scenario-results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--market-line); background: #fff; }
+    .scenario-result { min-height: 77px; padding: 10px 12px; border-top: 2px solid #dfe1f6; border-right: 1px solid var(--market-line); }
+    .scenario-result:last-child { border-right: 0; }
+    .scenario-result-label { color: var(--portal-muted); font-size: 9px; }
+    .scenario-result-value { margin-top: 5px; color: var(--portal-ink); font-size: 18px; font-weight: 720; font-variant-numeric: tabular-nums; }
+    .scenario-result-note { margin-top: 3px; color: #969baa; font-size: 9px; }
+    .cost-breakdown { padding: 12px 14px; }
+    .cost-breakdown h3 { margin: 0 0 8px; font-size: 11px; }
+    .cost-line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #f0f1f6; color: var(--portal-muted); font-size: 10px; }
+    .cost-line strong { color: var(--portal-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+    .cost-line.total { border-bottom: 0; color: var(--portal-ink); font-weight: 700; }
+    .selected-play-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+    .selected-play { padding: 3px 6px; border: 1px solid #ececf3; color: #74798b; font-size: 9px; }
+    .table-foot { padding: 9px 13px 11px; color: #9095a2; font-size: 9px; line-height: 1.55; }
+    .empty-state { padding: 35px 15px; color: var(--market-muted); text-align: center; font-size: 12px; }
+    .market-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 17px; }
+    .market-hidden { display: none !important; }
+    .shap-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 13px; align-items: start; }
+    .shap-chart-svg { display: block; width: 100%; height: auto; }
+    .shap-local-select { flex: 0 1 430px; min-width: 0; max-width: 100%; min-height: 32px; padding: 0 8px; border: 1px solid #dfe0e8; border-radius: 4px; background: #fff; color: var(--portal-ink); font: inherit; font-size: 10px; }
+    .shap-waterfall-wrap { padding: 10px 12px 13px; overflow-x: auto; }
+    .shap-waterfall-wrap svg { min-width: 650px; }
+    .shap-feature-table { min-width: 540px; }
+    .shap-feature-table td:nth-child(2) { text-align: left; white-space: normal; }
+    .shap-method-note { margin: 10px 1px 0; color: #858b9b; font-size: 10px; line-height: 1.65; }
+    .market-analysis-controls { padding: 15px 16px; border-bottom: 1px solid var(--market-line); background: #f7f8ff; }
+    .market-analysis-controls[hidden], .market-context[hidden], .plan-context[hidden] { display: none; }
+    .market-analysis-title { margin: 0 0 5px; color: #414c86; font-size: 13px; font-weight: 700; }
+    .market-analysis-note { margin: 0; color: #7a8197; font-size: 11px; line-height: 1.65; }
+    .market-analysis-filters { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 12px; margin-top: 12px; }
+    .market-analysis-filters label { font-size: 11px; }
+    .market-analysis-filters .market-select { font-size: 12px; }
+    .market-analysis-filters select:disabled { color: #858b9b; background: #f2f3f8; }
+    .market-analysis-scope { padding: 8px 15px; margin-top: 0; color: #7a8197; font-size: 10px; line-height: 1.6; }
+    .elasticity-chart-wrap { overflow-x: auto; }
+    .elasticity-sku-chart { min-width: 780px; }
+    .market-method-note { color: #858b9b; font-size: 11px; line-height: 1.7; }
+    @media (max-width: 1040px) { .shap-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 1040px) {
+      .market-context { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .scenario-layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 800px) {
+      .market-grid { grid-template-columns: 1fr; }
+      .market-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .market-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .market-kpi:nth-child(2) { border-right: 0; }
+      .market-kpi:nth-child(n+3) { border-top-width: 1px; }
+    }
+    @media (max-width: 620px) {
+      .market-main { padding: 26px 13px 38px; }
+      .market-intro-row { flex-direction: column; gap: 10px; }
+      .market-intro .page-lede { font-size: 13px; }
+      .market-context { grid-template-columns: 1fr 1fr; gap: 8px; padding: 11px; }
+      .market-control:first-child { grid-column: 1 / -1; }
+      .market-content { padding: 10px; }
+      .market-tab { min-height: 41px; padding: 0 10px; font-size: 10px; }
+      .market-analysis-filters { grid-template-columns: 1fr 1fr; }
+      .market-analysis-filters .market-control:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+      .plan-context { padding: 10px 11px; }
+      .market-panel-head { padding: 11px 12px 9px; }
+      .market-panel-head { flex-wrap: wrap; }
+      .scenario-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .scenario-result:nth-child(2) { border-right: 0; }
+      .scenario-result:nth-child(n+3) { border-top-width: 1px; }
+    }
+  </style>
+  <link rel="stylesheet" href="market-flow.css">
+</head>
+<body data-page="market">
+  <div id="portalNavMount"></div>
+  <main class="page-main market-main">
+    <header class="page-intro market-intro">
+      <div id="scenarioContextMount"></div>
+      <div class="market-intro-row">
+        <div>
+          <h1 class="page-title">市场 Agent</h1>
+          <p class="page-lede">从经营问题出发，依次检验销量预测、解释驱动因素、估计价格响应，比较候选价格的销量与贡献利润，形成待验证的经营方案。</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="market-workbench" aria-label="市场响应分析工作台">
+      <div class="market-context" id="marketActivityControls">
+        <div class="market-control"><label for="marketActivity">活动方案</label><select class="market-select" id="marketActivity"></select></div>
+        <div class="market-control"><label for="marketProduct">商品</label><select class="market-select" id="marketProduct"></select></div>
+        <div class="market-control"><label for="marketChannel">销售渠道</label><select class="market-select" id="marketChannel"></select></div>
+        <div class="market-control"><label for="marketStore">销售单元</label><select class="market-select" id="marketStore"></select></div>
+        <div class="market-control"><label for="marketWindow">观察区间</label><select class="market-select" id="marketWindow"><option value="13">近 13 周</option><option value="26">近 26 周</option><option value="52" selected>近 52 周</option><option value="104">全部 104 周</option></select></div>
+      </div>
+      <div class="market-analysis-scope" id="marketAnalysisScope"></div>
+      <nav class="market-tabs market-flow-nav" role="tablist" aria-label="市场响应决策分析流程">
+        <button class="market-tab" type="button" role="tab" data-view="overview" aria-selected="true"><span class="flow-step-number">1</span><span class="flow-step-title">经营诊断</span><span class="flow-step-question">经营表现哪里变了？</span><span class="flow-step-method">趋势与渠道分析</span></button>
+        <button class="market-tab" type="button" role="tab" data-view="models" aria-selected="false"><span class="flow-step-number">2</span><span class="flow-step-title">预测检验</span><span class="flow-step-question">销量预测可靠吗？</span><span class="flow-step-method">OLS / XGBoost</span></button>
+        <button class="market-tab" type="button" role="tab" data-view="shap" aria-selected="false"><span class="flow-step-number">3</span><span class="flow-step-title">驱动解释</span><span class="flow-step-question">什么在拉动销量？</span><span class="flow-step-method">SHAP</span></button>
+        <button class="market-tab" type="button" role="tab" data-view="elasticity" aria-selected="false"><span class="flow-step-number">4</span><span class="flow-step-title">价格响应</span><span class="flow-step-question">改价后销量怎么变？</span><span class="flow-step-method">OLS / DML</span></button>
+        <button class="market-tab" type="button" role="tab" data-view="scenario" aria-selected="false"><span class="flow-step-number">5</span><span class="flow-step-title">候选价比较与财务准入</span><span class="flow-step-question">哪个价格更赚钱、能准入？</span><span class="flow-step-method">利润测算与财务门槛</span></button>
+        <button class="market-tab" type="button" role="tab" data-view="experiment" aria-selected="false"><span class="flow-step-number">6</span><span class="flow-step-title">A/B 验证</span><span class="flow-step-question">方案实际有效吗？</span><span class="flow-step-method">随机分组与效果检验</span></button>
+      </nav>
+      <div class="plan-context" id="marketPlanContext"></div>
+      <div class="market-content" id="marketFlowBrief"></div>
+      <div class="market-content" id="marketContent" role="tabpanel" aria-live="polite"></div>
+      <div class="market-content" id="marketFlowFooter"></div>
+    </section>
+
+    <div class="market-actions">
+      <a class="page-action" href="index.html">返回经营决策母页</a>
+      <a class="page-action" href="data.html">查看数据底座</a>
+      <a class="page-action" href="finance-agent.html">进入财务玩法审批</a>
+      <a class="page-action" href="decision-agent.html">查看决策 Agent</a>
+    </div>
+  </main>
+  <script src="portal-nav.js"></script>
+  <script src="data.js"></script>
+  <script src="market-scenario-utils.js"></script>
+  <script src="scenario-navigation.js"></script>
+  <script src="market-demo-data.js"></script>
+  <script src="market-shap.js"></script>
+  <script src="market-elasticity.js"></script>
+  <script src="market-flow.js"></script>
+  <script src="market-flow-view.js"></script>
+  <script src="market-agent.js"></script>
+</body>
+</html>

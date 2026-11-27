@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f3f7">
+  <title>预算协商室 · PROYA 经营利润多智能体实时系统</title>
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="scenario-navigation.css">
+  <link rel="stylesheet" href="budget-allocation.css">
+  <link rel="stylesheet" href="budget-a2a.css">
+</head>
+<body class="budget-page a2a-page" data-page="budget">
+  <div id="portalNavMount"></div>
+  <main class="page-main budget-main a2a-main">
+    <header class="page-intro budget-intro">
+      <div id="scenarioContextMount"></div>
+      <div class="a2a-title-row">
+        <div>
+          <div class="a2a-eyebrow">FINANCE × MARKET <span>协商模拟</span></div>
+          <h1 class="page-title">预算协商室</h1>
+          <p class="page-lede">让市场机会与财务判断相互校验，形成一份共同认可的预算建议。</p>
+        </div>
+        <nav class="budget-mode-switch" aria-label="预算分配模式">
+          <a href="budget-allocation.html">组合分配</a>
+          <a href="budget-a2a.html" aria-current="page">Agent 协商 <small>A2A</small></a>
+        </nav>
+      </div>
+    </header>
+
+    <section class="a2a-task" aria-labelledby="a2aTaskHeading">
+      <div class="a2a-task-goal">
+        <span class="a2a-goal-icon" aria-hidden="true">◎</span>
+        <div><div class="a2a-overline">共同经营目标</div><h2 id="a2aTaskHeading">在预算上限内，提高预计新增经营利润</h2><p>未来 4 周追加投放 · 固定价格与玩法 · 预算可以保留</p></div>
+        <span class="a2a-task-tag">双 Agent · 同一目标</span>
+      </div>
+      <div class="a2a-task-controls">
+        <label class="budget-field a2a-amount" for="a2aBudget"><span>追加预算上限（元）</span><input class="budget-input" id="a2aBudget" type="number" min="0" max="100000" step="100" value="20000" inputmode="numeric"></label>
+        <label class="budget-field a2a-activity" for="a2aActivity"><span>当前活动</span><select class="budget-select" id="a2aActivity"></select></label>
+        <label class="budget-field a2a-day" for="a2aDay"><span>响应模型更新至</span><select class="budget-select" id="a2aDay"><option value="1">Day1</option><option value="2">Day2</option><option value="3" selected>Day3</option><option value="4">Day4</option><option value="5">Day5</option><option value="6">Day6</option><option value="7">Day7</option></select></label>
+        <button class="budget-btn" id="a2aReset" type="button">恢复初始条件</button>
+      </div>
+      <details class="a2a-constraints">
+        <summary>调整渠道与可售量约束 <span>两个 Agent 共用同一份条件</span><i aria-hidden="true">⌄</i></summary>
+        <div class="budget-table-wrap"><table class="budget-table budget-conditions-table"><caption class="budget-sr-only">参与渠道及追加投放、可售量上限</caption><thead><tr><th scope="col">参与分配</th><th scope="col">渠道</th><th scope="col">追加投放上限（元）</th><th scope="col">新增可售量上限（件）</th></tr></thead><tbody id="a2aConstraintRows"></tbody></table></div>
+      </details>
+    </section>
+    <p class="budget-error" id="a2aError" role="alert" hidden></p>
+
+    <div class="a2a-workspace" id="a2aWorkspace">
+      <div class="a2a-discussion">
+        <section class="a2a-agents" aria-label="参与协商的两个 Agent">
+          <article class="a2a-agent market">
+            <div class="a2a-agent-top"><span class="a2a-avatar" aria-hidden="true">M</span><div><h2>市场 Agent</h2><p>需求与增长机会</p></div><span class="a2a-agent-status" id="a2aMarketStatus">已就绪</span></div>
+            <p class="a2a-agent-mission">提出渠道机会，检验追加投放能带来多少增量。</p>
+            <div class="a2a-source"><i aria-hidden="true"></i>最近 4 个完整可售周 · 销量与投放</div>
+          </article>
+          <div class="a2a-agent-bridge" aria-hidden="true"><span>⇄</span><small>A2A</small></div>
+          <article class="a2a-agent finance">
+            <div class="a2a-agent-top"><span class="a2a-avatar" aria-hidden="true">F</span><div><h2>财务 Agent</h2><p>利润与资金效率</p></div><span class="a2a-agent-status" id="a2aFinanceStatus">已就绪</span></div>
+            <p class="a2a-agent-mission">核算增量利润，比较下一笔预算的更优去向。</p>
+            <div class="a2a-source"><i aria-hidden="true"></i>统一成交价与成本 · 边际利润测算</div>
+          </article>
+        </section>
+
+        <section class="a2a-session" aria-labelledby="a2aSessionHeading">
+          <div class="a2a-session-head">
+            <div><div class="a2a-overline">DECISION PROCESS</div><h2 id="a2aSessionHeading">让每一次调整都有依据</h2></div>
+            <div class="a2a-session-tools">
+              <button class="a2a-rules-toggle" id="a2aRulesToggle" type="button" aria-expanded="false" aria-controls="a2aRulesPanel">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 21h10M4 6h16M4 6l-3 7h6L4 6Zm16 0-3 7h6l-3-7Z"/><path d="M1 13a3 3 0 0 0 6 0m10 0a3 3 0 0 0 6 0"/></svg>
+                <span>协商规则</span><span class="a2a-rules-chevron" aria-hidden="true">⌄</span>
+              </button>
+              <span class="a2a-session-state" id="a2aSessionState">等待开始</span>
+            </div>
+          </div>
+          <section class="a2a-rules-panel" id="a2aRulesPanel" aria-labelledby="a2aRulesHeading" hidden>
+            <div class="a2a-rules-intro"><span class="a2a-overline">MODERATOR PLAYBOOK</span><h3 id="a2aRulesHeading">争议如何被管理，共识如何形成</h3><p>Moderator 负责明确议题、追踪异议与检查共识条件；共同目标和预算约束贯穿每轮讨论。</p></div>
+            <ol class="a2a-rules-flow" aria-label="主持讨论的流程"><li>锁定目标与数据</li><li>双方独立提案</li><li>分类处理争议</li><li>修订并确认版本</li></ol>
+            <div class="a2a-rules-prep"><strong>开始前先对齐</strong><p>固定四周窗口、预算上限、价格玩法和同一数据版本。双方先分别提交建议金额、证据、关键假设及接受条件，再交换提案；每轮集中处理一至两个争议。</p></div>
+            <div class="a2a-rules-disputes" aria-label="三类争议及处理方式">
+              <article><span>01 · 事实与口径</span><h4>调用共同工具核对</h4><p>价格、成本、销量或利润计算不一致时，先统一数据与公式，再重算方案。</p></article>
+              <article><span>02 · 模型与假设</span><h4>分情景测算，保留差异</h4><p>对投放响应或需求判断有分歧时，分别列出假设与结果；证据不足的事项标记为待验证。</p></article>
+              <article><span>03 · 经营偏好</span><h4>交由经营者明确取舍</h4><p>短期利润与渠道培育等目标发生冲突时，展示候选方案及代价，由经营者决定。</p></article>
+            </div>
+            <div class="a2a-rules-tracking"><h4>每项异议都有回应与去向</h4><p>记录争议、提出方、回应方、证据和关联方案版本。回应须明确：接受并修改、补充证据，或保留反对意见。</p><div class="a2a-rules-statuses" aria-label="争议状态"><span>待回应</span><i aria-hidden="true">→</i><span>待验证 / 待修订</span><i aria-hidden="true">→</i><span>已解决 / 提交裁决</span></div><p>修订形成 V2、V3，说明预算和利润变化，并保留未解决的异议。</p></div>
+            <div class="a2a-rules-outcomes">
+              <div><h4>何时可以标记“已达成共识”</h4><ul><li>双方明确接受同一版本的预算方案。</li><li>预算、可售量与渠道上限均通过校验。</li><li>影响执行的关键异议已解决，或其附带条件已被双方明确接受。</li></ul></div>
+              <div><h4>达到轮次上限仍有分歧</h4><p>最多三轮；提前一致即可结束。仍有分歧时标记“未达成共识”，列出候选方案、剩余异议和待裁决问题，提交经营者。</p><p class="a2a-rules-principle">沉默不视为同意；保留分歧，不强行折中。</p></div>
+            </div>
+            <p class="a2a-rules-scope">当前页面为规则驱动的协商模拟；以上展示正式 A2A 的主持与共识规则，尚未接入独立 Moderator 与双 Agent 的逐轮确认。</p>
+          </section>
+          <div class="a2a-stage-rail" id="a2aStages" role="group" aria-label="协商阶段"></div>
+          <div id="a2aRound" class="a2a-round" aria-live="polite" aria-atomic="true"></div>
+          <div class="a2a-session-actions"><span id="a2aProgressNote">最多三轮；意见一致时直接形成共识。</span><div><button class="budget-btn" id="a2aNext" type="button" disabled>下一轮</button><button class="budget-btn primary" id="a2aPlay" type="button">开始协商 <span aria-hidden="true">→</span></button></div></div>
+        </section>
+
+        <section class="a2a-joint" id="a2aJoint" aria-labelledby="a2aJointHeading" hidden>
+          <div class="a2a-joint-heading"><span aria-hidden="true">✓</span><div><div class="a2a-overline">JOINT RECOMMENDATION</div><h2 id="a2aJointHeading">联合预算建议</h2></div><span class="a2a-joint-sign">市场 + 财务</span></div>
+          <p class="a2a-conclusion" id="a2aConclusion"></p>
+          <div class="a2a-joint-reasons" id="a2aJointReasons"></div>
+          <div class="a2a-joint-footer"><p id="a2aDraftNote">将此建议载入经营授权，继续核验范围与启动方案。</p><a class="budget-btn primary" href="authorization.html?from=budget&amp;kind=budget" id="a2aAuthorization">载入经营授权 <span aria-hidden="true">↗</span></a></div>
+        </section>
+      </div>
+
+      <aside class="a2a-plan" aria-labelledby="a2aPlanHeading">
+        <div class="a2a-plan-head"><div><div class="a2a-overline">LIVE ALLOCATION</div><h2 id="a2aPlanHeading">当前预算方案</h2></div><span id="a2aPlanStage">待评估起点</span></div>
+        <div class="a2a-plan-profit"><span>预计新增经营利润</span><strong id="a2aProfit">—</strong><p id="a2aGain">与按原比例分配比较</p></div>
+        <div class="a2a-plan-metrics"><div><span>建议投入</span><strong id="a2aSpend">—</strong></div><div><span>保留预算</span><strong id="a2aReserve">—</strong></div></div>
+        <div class="a2a-plan-legend"><span><i class="reference"></i>原投放比例</span><span><i class="current"></i>当前方案</span></div>
+        <div class="a2a-allocation-list" id="a2aAllocations"></div>
+        <p class="a2a-plan-footnote">点击渠道，查看相应的利润响应与约束。</p>
+        <details class="a2a-evidence" id="a2aEvidence"><summary>查看渠道测算依据 <span aria-hidden="true">⌄</span></summary><div id="a2aEvidenceContent"></div></details>
+      </aside>
+    </div>
+
+    <details class="a2a-method"><summary>协商依据与计算口径 <span>同源数据 · 同一工具 · 可追溯提案</span><i aria-hidden="true">⌄</i></summary><div><p id="a2aBasis"></p><p><strong>新增经营利润</strong> = 新增销量 ×（成交价 − 单位变动成本）− 追加投放。原方案固定费用不重复扣除；同渠道替代玩法只纳入一项。</p><p>本页为规则驱动的 A2A 协商模拟，尚未调用两个独立大模型。渠道共用的广告响应弹性为规划假设，不是各渠道独立的因果估计；预计结果需经实际回流复核。</p></div></details>
+    <div class="budget-footer"><p>观点随输入重新测算；修改条件后需重新协商。</p><nav class="budget-footer-links" aria-label="相关模块"><a href="budget-allocation.html">查看组合分配 ↗</a><a href="finance-agent.html">财务依据 ↗</a><a href="market-agent.html">市场依据 ↗</a><a href="execution-agent.html">实时监控和反馈迭代 ↗</a></nav></div>
+  </main>
+  <script src="portal-nav.js"></script>
+  <script src="data.js"></script>
+  <script src="market-scenario-utils.js"></script>
+  <script src="execution-model.js"></script>
+  <script src="scenario-navigation.js"></script>
+  <script src="budget-model.js"></script>
+  <script src="authorization-store.js"></script>
+  <script src="budget-a2a-model.js"></script>
+  <script src="budget-a2a.js"></script>
+</body>
+</html>
