@@ -8,6 +8,7 @@ import tomllib
 
 @dataclass
 class Rules:
+    """影响 SQL 计算口径的规则：单品字段、主品和赠品的类型、默认佣金率、平台出资券关键词、峰值分位。"""
     sku_key: str
     main_types: list[str]
     gift_types: list[str]
@@ -20,6 +21,7 @@ class Rules:
 
 @dataclass
 class Config:
+    """取数配置，对应同目录的 config.toml：日期、平台、渠道、源表、分区和筛选条件、口径规则。"""
     start: str
     end: str
     platforms: list[str]
@@ -40,10 +42,12 @@ class Config:
 
     @property
     def live_source_key(self) -> str:
+        """达播排期用哪张源表：按成交区间展开时用销售汇总表，否则用逐日排期表。"""
         return "live_sales" if self.live_date_basis == "transaction_dates" else "live"
 
     @classmethod
     def load(cls, path, overrides):
+        """读 config.toml，命令行给出的日期和输出目录优先；日期统一成 YYYY-MM-DD 并校验先后。"""
         with Path(path).open("rb") as f:
             values = tomllib.load(f)
         values.update({k: v for k, v in overrides.items() if v is not None})
@@ -71,6 +75,7 @@ class Config:
         return cfg
 
     def for_dates(self, start, end):
+        """返回一份带上“本日期块的分区条件 + 快照条件 + 额外筛选”的配置副本，供渲染 SQL 使用。"""
         where = {}
         for name in self.tables:
             conditions = [self.snapshot_filters.get(name), self.where.get(name)]

@@ -16,6 +16,7 @@ from promo.model.features import Panel
 
 
 def _long(P: Panel, treat: np.ndarray, names: list) -> pd.DataFrame:
+    """把面板展开成长表：每行一个单元×日，含对数件数、各优惠变量、控制变量、季度和日期。"""
     G, T = len(P.units), len(P.dates)
     df = pd.DataFrame({
         "unit": np.repeat(P.units, T),
@@ -32,6 +33,9 @@ def _long(P: Panel, treat: np.ndarray, names: list) -> pd.DataFrame:
 
 
 def fit(P: Panel) -> dict:
+    """两种面板回归。A：单元×季度固定效应 + 大促 + 星期；B：单元固定效应 + 日期固定效应。
+
+    B 只靠同一天不同单品的力度差异识别，不受大促共线影响，是 Meridian 结果最重要的交叉检验。"""
     import statsmodels.formula.api as smf
     treat, names = P.treatments()
     df = _long(P, treat, names)
@@ -49,6 +53,7 @@ def fit(P: Panel) -> dict:
 
 
 def coef_table(fits: dict, truth: dict | None = None) -> pd.DataFrame:
+    """把回归系数整理成表：点估计、90% 区间、标准误；合成数据时附上真值。"""
     rows = []
     for k, (r, names) in fits.items():
         for n in names:
@@ -59,6 +64,7 @@ def coef_table(fits: dict, truth: dict | None = None) -> pd.DataFrame:
 
 
 def activity_increments(P: Panel, fits: dict) -> pd.DataFrame:
+    """用面板回归的系数算逐活动增量（与 Meridian 同样的“把力度置 0”口径），供对照。"""
     masks = activity_masks(P)
     tr, names = P.treatments()
     rows = []

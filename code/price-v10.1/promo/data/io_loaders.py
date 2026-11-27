@@ -80,6 +80,7 @@ _DIRTY = {"#N/A", "#DIV/0!", "#REF!", "/", "无", "", "nan", "None", "NULL", "nu
 
 
 def _to_num(s: pd.Series) -> pd.Series:
+    """转数值；Excel 错误值、空串、“无”等脏值记为缺失。"""
     s = s.astype("string").str.strip()
     s = s.where(~s.isin(_DIRTY))
     return pd.to_numeric(s, errors="coerce")
@@ -89,6 +90,7 @@ ID_COLS = {"oid", "tid", "goods_id", "sub_order", "parent_order", "item_id", "li
 
 
 def _to_str(s: pd.Series, is_id: bool = False) -> pd.Series:
+    """去首尾空白，脏值记为缺失；is_id=True 时去掉数字 ID 被存成浮点后多出的 .0。"""
     s = s.astype("string").str.strip()
     if is_id:  # 数字 ID 被 Excel 存成浮点时去掉 .0（只对 ID 列做，单品名里的"3.0"不能动）
         s = s.str.replace(r"\.0$", "", regex=True)
@@ -96,6 +98,7 @@ def _to_str(s: pd.Series, is_id: bool = False) -> pd.Series:
 
 
 def _read_file(path: Path, sheet: str | None = None) -> pd.DataFrame:
+    """按扩展名读文件（csv / parquet / xlsx），全部按字符串读入，类型在 clean 里统一处理。"""
     suf = path.suffix.lower()
     if suf == ".csv":
         return pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -107,6 +110,7 @@ def _read_file(path: Path, sheet: str | None = None) -> pd.DataFrame:
 
 
 def clean(name: str, df: pd.DataFrame) -> pd.DataFrame:
+    """统一一张表的字段名和类型：别名映射、必需字段检查、数值列和字符串列分别清洗。"""
     df = df.copy()
     df.columns = [str(c).strip() for c in df.columns]
     if name == "promotions":
@@ -138,6 +142,7 @@ def clean(name: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def load_tables(cfg: Config) -> dict[str, pd.DataFrame | None]:
+    """按 SourceConfig 读入全部明细表；可选表缺失时返回 None，由后续步骤跳过相应处理。"""
     src = cfg.source
     raw: dict[str, pd.DataFrame | None] = {}
     if src.kind == "synth":

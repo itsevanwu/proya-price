@@ -42,6 +42,7 @@ def _reduce_numpy(gamma, da, dc, units, terms):
 
 
 def _cuda_kernel():
+    """JIT 编译的核心运算：指数、利润分项相乘、按时间求和在设备上一次完成，只把按单元汇总的结果拷回主机。"""
     import jax
     import jax.numpy as jnp
 
@@ -57,7 +58,10 @@ def _cuda_kernel():
 
 
 class FastCF:
+    """快速反事实。对数模型下只有优惠变量变化时，件数之比 = exp(系数 × 变量差)，
+    不必重算广告、控制项和趋势。初始化时用少量后验样本与官方 Analyzer 对账，不一致就停止。"""
     def __init__(self, mmm, P, cfg):
+        """取出各单元各样本的有效系数，并与官方 Analyzer 的结果对账。"""
         from meridian import backend
         self.cfg, self.rt = cfg, get_runtime(cfg)
         self.base = P.treatments()[0]
@@ -89,6 +93,8 @@ class FastCF:
         print(f"反事实增量公式对账通过（{len(raw0)} 个后验样本，{self.dtype.__name__}）", flush=True)
 
     def reduce(self, treat_a, treat_c, terms, keep_draws=False):
+        """给定“方案下”和“反事实下”的优惠变量，分批算出每个样本、每个单元的增量件数和四个利润分项。
+        没有变化的日期两边相消，只计算受影响的日期（含前后窗口和同品类溢出）。"""
         da = np.zeros_like(self.base) if treat_a is None else treat_a - self.base
         dc = treat_c - self.base
         S, G, _ = self.gamma.shape

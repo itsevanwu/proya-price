@@ -16,6 +16,7 @@ import pandas as pd
 
 
 def fixture(cfg, draws=8):
+    """造一个很小的合成面板和先验样本当作“后验”，用于环境自检和单元测试，不需要真的采样。"""
     from dataclasses import replace
     import arviz as az
     from meridian import backend
@@ -57,6 +58,7 @@ def fixture(cfg, draws=8):
 
 
 def compare(mmm, P, cfg, repeats=3):
+    """对账并计时：快速反事实 vs 官方 Analyzer 的增量件数与利润分项，返回最大误差和耗时。"""
     from promo.analysis.counterfactual import CF
     from promo.model.accelerator import _cuda_kernel, _reduce_numpy
     fast = CF(mmm, P, cfg)
@@ -105,6 +107,7 @@ def compare(mmm, P, cfg, repeats=3):
 
 
 def main(argv=None):
+    """命令行入口：检查运行设备和精度，跑一遍对账，把结果打印成 JSON。"""
     from promo.config import Config
     ap = argparse.ArgumentParser(description=__doc__)
     runtime.add_arguments(ap)

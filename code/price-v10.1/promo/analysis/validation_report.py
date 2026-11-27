@@ -17,6 +17,7 @@ MODEL_WINDOWS = [
 
 
 def _daily_chart(total, detail):
+    """图：回测期每日实际 vs 预测，可在全部单元和单个单元之间切换。"""
     import plotly.graph_objects as go
 
     fig = go.Figure()
@@ -70,6 +71,7 @@ def _daily_chart(total, detail):
 
 
 def _comparison(root):
+    """表：本次与上一版在固定回测、滚动回测上的各项指标对比。"""
     scores = json.loads((root / "comparison.json").read_text())
     names = {"fixed_jan_sep": "固定回测 1–9 月", "fixed_jan_aug": "固定回测 1–8 月",
              "rolling_jan_aug": "滚动回测 1–8 月"}
@@ -98,6 +100,7 @@ def _comparison(root):
 
 
 def _model_index(doc, root):
+    """表：各折模型的训练截止日、测试窗口、R-hat 和完成状态。"""
     rows = []
     for version, cutoff, start, end in MODEL_WINDOWS:
         folder = root / "models" / cutoff

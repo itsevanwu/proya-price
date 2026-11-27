@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from promo.model import promo_math
+from promo.model import depth, promo_math
 from promo.config import Config
 
 MONEY = ["units", "units_gross", "orders_gross", "refund_orders", "retail", "sales", "paid", "comm",
@@ -16,6 +16,7 @@ PROMO_KEYS = ("x_price", "x_order", "x_gift")
 
 @dataclass
 class Panel:
+    """建模用的全部数组，统一为 (单元 G, 天 T) 的形状。特征构造的产物，后面各层都只读它。"""
     units: list            # 建模单元名
     dates: pd.DatetimeIndex
     money: dict            # name -> (G,T)
@@ -34,7 +35,9 @@ class Panel:
     sku_map: pd.DataFrame  # sku -> unit
     ratios_mean: dict = field(default_factory=dict)  # 平均成交口径（利润用）
     base_mean: dict = field(default_factory=dict)
-    pass_through: float = 1.0  # 峰值降幅每 1 个点，平均实收降多少个点（方案模拟换算利润用）
+    # 传导系数：峰值力度每变动 1，平均实收口径的力度变动多少（方案模拟换算利润用）。
+    # v11 为 (G,1) 数组（按单元）；旧存档里是一个数，两种写法在计算中都能直接广播
+    pass_through: float | np.ndarray = 1.0
     live_vars: list = field(default_factory=list)
     live_spend: dict = field(default_factory=dict)  # expert -> (G,T) 达播渠道花费（计入达播活动成本）
     cfg: Config = field(repr=False, default=None)
@@ -73,12 +76,14 @@ def price_depth_scales(depth):
 
 
 def _grid(df: pd.DataFrame, units: list, dates, col: str) -> np.ndarray:
+    """长表（unit, date, 值）→ (G,T) 数组，缺的格子补 0。"""
     s = df.set_index(["unit", "date"])[col]
     idx = pd.MultiIndex.from_product([units, dates], names=["unit", "date"])
     return s.reindex(idx, fill_value=0).to_numpy(float).reshape(len(units), len(dates))
 
 
 def _dilate(mask: np.ndarray, pre: int, post: int) -> np.ndarray:
+    """把布尔掩码沿时间向前扩 pre 天、向后扩 post 天（用于排除活动前后的日子）。"""
     out = mask.copy()
     for j in range(1, pre + 1):
         out[:, :-j] |= mask[:, j:]
@@ -88,6 +93,8 @@ def _dilate(mask: np.ndarray, pre: int, post: int) -> np.ndarray:
 
 
 def _roll(arr: np.ndarray, window: int, min_obs: int, how: str, q: float = 0.5, step: float = 0.01) -> np.ndarray:
+    """沿时间的居中滚动统计（中位数 / 分位数 / 众数），窗口内有效值不足时用前后最近的值填充。
+    用来从“常态日”的取值得到每一天的常态基准。"""
     if how in ("median", "quantile"):
         frame = pd.DataFrame(arr.T)
         rolling = frame.rolling(window, center=True, min_periods=min_obs)
@@ -267,7 +274,51 @@ def sparse_units(pre: dict, cfg: Config) -> pd.DataFrame:
     return tiers
 
 
+def expense_units(names, name2unit: pd.Series, sku_map: pd.DataFrame, fc) -> pd.DataFrame:
+    """投放表的大单品名 → 建模单元及分摊权重。
+
+    返回 big_product_name, unit, w, how 四列；同一个名称的 w 之和为 1。how 记录匹配方式：
+    - "单品名"：名称就是单品名，整笔归入它所在的单元
+    - "映射表"：名称在 FeatureConfig.expense_name_map 里，按列出单品的成交额占比分摊
+    - "系列套装"：名称以套装后缀结尾，去掉后缀后对应到某个系列，按该系列各单品的成交额占比分摊
+    对不上的名称不出现在结果里（调用方据此统计未匹配花费）。
+
+    系列的对应规则（取最先满足的一级，避免“源力”同时命中“源力MED”）：
+    系列名等于关键词 → 系列名以“（关键词）”结尾 → 系列名包含关键词。
+    """
+    sm = sku_map[["sku", "unit", "series", "paid_total"]].copy()
+    sm["paid_total"] = sm["paid_total"].clip(lower=0) + 1e-9  # 成交额为 0 的单品（预测期新品）仍可分到极小权重
+    series = sm["series"].astype(str)
+
+    def by_skus(mask):
+        d = sm[mask]
+        return (d.assign(w=d["paid_total"] / d["paid_total"].sum()).groupby("unit", as_index=False)["w"].sum()
+                if len(d) else None)
+
+    rows = []
+    for name in names:
+        name = str(name)
+        if name in name2unit.index and pd.notna(name2unit[name]):
+            rows.append(pd.DataFrame({"big_product_name": name, "unit": [name2unit[name]], "w": [1.0], "how": "单品名"}))
+            continue
+        hit, how = None, ""
+        if name in fc.expense_name_map:
+            hit, how = by_skus(sm["sku"].isin(list(fc.expense_name_map[name]))), "映射表"
+        else:
+            key = next((name[:-len(s)] for s in fc.expense_bundle_suffixes if name.endswith(s) and len(name) > len(s)), None)
+            if key:
+                for match in (series == key, series.str.endswith(f"（{key}）"), series.str.contains(key, regex=False)):
+                    if match.any():
+                        hit, how = by_skus(match), "系列套装"
+                        break
+        if hit is not None:
+            rows.append(hit.assign(big_product_name=name, how=how))
+    cols = ["big_product_name", "unit", "w", "how"]
+    return pd.concat(rows, ignore_index=True)[cols] if rows else pd.DataFrame(columns=cols)
+
+
 def _adstock(x: np.ndarray, decay: float) -> np.ndarray:
+    """几何滞后：当天的值 + decay × 前一天的累计（广告作为控制变量时使用）。"""
     out = np.zeros_like(x)
     acc = np.zeros(x.shape[0])
     for t in range(x.shape[1]):
@@ -277,6 +328,13 @@ def _adstock(x: np.ndarray, decay: float) -> np.ndarray:
 
 
 def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> Panel:
+    """特征构造的入口：预处理结果 → Panel。
+
+    步骤：单品合并到建模单元 → 价格比（平均口径和两阶段峰值口径）→ 常态日与常态基准 →
+    超额力度 → 传导系数 → 控制变量（大促、阶段首末日、星期、季节）→ 广告（名称对应到单元）→ 活动元数据。
+
+    fitted 不为空时是“预测面板”：单元、基准、传导系数、控制变量的定义都沿用训练期的，
+    训练期那段数据原样保留，只在后面接上预测期，保证测试期信息不回流。"""
     dates = pre["dates"]
     tiers = sparse_units(pre, cfg) if fitted is None else pre["tiers"].copy()
     sku_map = tiers[["sku", "unit", "tier", "series", "third_category", "paid_total"]]
@@ -373,19 +431,24 @@ def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> 
     else:
         base = base_mean
 
+    # 超额力度：口径由 depth_scale 决定（定义见 depth.py）；价格比低于下限的异常值在这里截断
     def excess(r, b):
-        return {"x_price": np.nan_to_num(b["price_ratio"] - r["price_ratio"]),
-                "x_order": np.nan_to_num(r["order_rate"] - b["order_rate"]),
-                "x_gift": np.nan_to_num(r["gift_rate"] - b["gift_rate"])}
+        return depth.excess(r, b, fc.depth_scale, fc.depth_ratio_floor)
     x = {**excess(ratios, base), **{k: live_x[k] for k in live_vars}}
-    # 传导系数：峰值总降幅（x_price + x_order）每 1 个点 → 平均实收降幅多少个点（过原点回归）
+    pre["log"]["depth_scale"] = fc.depth_scale
+    pre["log"]["depth_floored_unit_days"] = depth.n_floored(ratios, fc.depth_ratio_floor)
+    # 传导系数：峰值口径的总力度（x_price + x_order）每变动 1 → 平均实收口径的力度变动多少（过原点回归）
     xm = excess(ratios_mean, base_mean)
-    dp = (x["x_price"] + x["x_order"]).ravel()
-    dm = (xm["x_price"] + xm["x_order"]).ravel()
-    sel = np.abs(dp) > 0.01
-    pass_through = (fitted.pass_through if fitted is not None else
-                    (float((dp[sel] @ dm[sel]) / (dp[sel] @ dp[sel])) if sel.sum() > 30 else 1.0))
-    pre["log"]["pass_through_peak_to_mean"] = round(pass_through, 3)
+    if fitted is not None:  # 预测期沿用训练期的系数
+        pass_through = fitted.pass_through
+    else:
+        total, pass_through = depth.fit_pass_through(
+            x["x_price"] + x["x_order"], xm["x_price"] + xm["x_order"],
+            by_unit=fc.pass_through_by_unit, shrink=fc.pass_through_shrink)
+        pre["log"]["pass_through_peak_to_mean"] = round(total, 3)
+        pre["log"]["pass_through_unit_range"] = [round(float(pass_through.min()), 3), round(float(pass_through.max()), 3)]
+        if not fc.pass_through_by_unit:
+            pass_through = total  # v10：全店一个数
 
     ucat = (sku_map.sort_values("paid_total", ascending=False).drop_duplicates("unit")
             .set_index("unit")["third_category"].reindex(units).fillna("未知").to_numpy())
@@ -468,13 +531,17 @@ def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> 
     else:
         pm = pre["products"][["code_norm", "single_name_summary"]].rename(columns={"code_norm": "sku"})
         name2unit = pm.merge(sku_map, on="sku").drop_duplicates("single_name_summary").set_index("single_name_summary")["unit"]
-    a["unit"] = a["big_product_name"].map(name2unit)
-    um = a[a["unit"].isna()]
+    # 名称 → 单元：直接对上的整笔归入；套装等组合名按成交额占比分摊到成员单元；其余记为未匹配
+    alloc = expense_units(a["big_product_name"].dropna().unique(), name2unit, sku_map, fc)
+    total_spend = float(a["spend"].sum())
+    um = a[~a["big_product_name"].isin(alloc["big_product_name"])]
     pre["expense_unmatched"] = (um.groupby(["big_product_name", "channel2"], dropna=False)["spend"].agg(["sum", "count"])
                                 .sort_values("sum", ascending=False).reset_index())
     pre["log"]["ad_spend_unmatched"] = round(float(um["spend"].sum()), 2)
-    pre["log"]["ad_spend_total"] = round(float(a["spend"].sum()), 2)
-    a = a.dropna(subset=["unit"])
+    pre["log"]["ad_spend_total"] = round(total_spend, 2)
+    a = a.merge(alloc, on="big_product_name")
+    a["spend"] = a["spend"] * a["w"]
+    pre["log"]["ad_spend_by_match"] = {k: round(float(v), 2) for k, v in a.groupby("how")["spend"].sum().items()}
 
     # 达播渠道花费：计入达播活动成本（不作为媒体变量）
     live_ch = set(fc.live_experts)

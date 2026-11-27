@@ -21,11 +21,13 @@ import numpy as np
 import pandas as pd
 
 from promo.config import Config
+from promo.model import depth
 from promo.model.features import PROMO_KEYS, Panel, _roll
 from promo.runtime import get_runtime
 
 
 def _per_unit(num: np.ndarray, units: np.ndarray) -> np.ndarray:
+    """合计金额 ÷ 件数 = 每件金额 (G,T)。无成交日用前后最近的有成交日填充。"""
     with np.errstate(divide="ignore", invalid="ignore"):
         v = np.where(units > 0, num / units, np.nan)
     df = pd.DataFrame(v.T).ffill().bfill()
@@ -37,6 +39,7 @@ class Margins:
     """每件的收入、成本拆项（G,T）。"""
 
     def __init__(self, P: Panel, cfg: Config):
+        """从面板的金额合计算出每件的各项收入和成本，以及它们的常态日水平。"""
         m, u = P.money, P.money["units"]
         c = cfg.cost
         # 平台费率：有 ERP Main 的 platform_cost 时按实际（单元×日，无值日前后填充）；否则用配置值
@@ -65,17 +68,25 @@ class Margins:
         self.gift_base_u = self.retail_u * P.base_mean["gift_rate"]
 
     def margin(self, paid_u, gift_u, comm_rate=None):
+        """每件净利润 = 实收 + 平台出资 −（平台费率 + 佣金率）× 实收 − 商品成本 − 赠品成本 − 履约与退款处理。"""
         cr = self.comm_rate if comm_rate is None else comm_rate
         return (paid_u + self.pfund_u - (self.fee + cr) * paid_u
                 - self.cogs_u - gift_u - self.fulfill_u)
 
     @property
     def m_act(self):
+        """实际发生的每件净利润。"""
         return self.margin(self.paid_u, self.gift_u)
 
 
 class CF:
+    """反事实计算器：给定一组“被改动的优惠力度”，算出销量和利润相对实际的变化。
+
+    对数模型下：反事实件数 = 观测件数 × exp(反事实与实际的对数期望之差)。
+    只有优惠变量变化时，这个差值就是 系数 × 变量差，不必重算广告、趋势等其余部分，
+    因此默认走快速路径（accelerator.FastCF）；初始化时会与官方 Analyzer 对账。"""
     def __init__(self, mmm, P: Panel, cfg: Config):
+        """核对面板与模型输入一致（单元顺序、优惠变量），准备每件利润分项，按设定选择快速或官方路径。"""
         from meridian.analysis import analyzer
         self.P, self.cfg = P, cfg
         geos = [str(g) for g in mmm.input_data.geo.values]
@@ -98,6 +109,7 @@ class CF:
         self.Q_act = (np.broadcast_to(P.money["units"], self._raw_act.shape) if self.log else self._raw_act)
 
     def _raw(self, treat):
+        """官方 Analyzer 给出的 KPI 期望 (S,G,T)；treat 为 None 时用实际的优惠变量。"""
         from meridian.analysis.tensors import DataTensors
         nd = None if treat is None else DataTensors(non_media_treatments=treat)
         q = np.asarray(self.an.expected_outcome(use_kpi=True, aggregate_geos=False,
@@ -146,8 +158,9 @@ class CF:
             xg = np.where(mask, plan["x_gift"], x["x_gift"])
             tr_p, _ = P.treatments({**zero, "x_price": xp, "x_order": xo, "x_gift": xg})
             Qa = None if fast else self._eo(tr_p)
-            # 方案下的平均实收：常态日平均实收 − 传导系数 ×（峰值总降幅）
-            paid_a = np.where(mask, M.paid_base_u - M.retail_u * P.pass_through * (xp + xo), M.paid_u)
+            # 方案下的平均实收：由常态日平均实收和传导系数换算（两种力度口径的公式见 depth.mean_paid）
+            plan_paid = depth.mean_paid(M.paid_base_u, M.retail_u, P.pass_through, xp + xo, self.cfg.feature.depth_scale)
+            paid_a = np.where(mask, plan_paid, M.paid_u)
             gift_a = np.where(mask, M.retail_u * (P.base_mean["gift_rate"] + xg), M.gift_u)
             comm_a = np.where(mask, M.comm_base, M.comm_rate)
         paid_c = np.where(mask, M.paid_base_u, paid_a)
@@ -171,6 +184,7 @@ class CF:
 
 
 def _q(v, p):
+    """分位数，返回 Python 浮点数。"""
     return float(np.quantile(v, p))
 
 
@@ -204,6 +218,7 @@ def depth_response(cf: "CF", mults=(0.25, 0.5, 0.75, 1.0, 1.25, 1.5)) -> pd.Data
 
 
 def summarize(res: dict) -> dict:
+    """把一次反事实的逐样本结果汇总成：增量件数和增量利润的均值、80% 区间、盈利概率，以及利润各分项的均值。"""
     dQ = res["dQ_g"].sum(axis=1)
     dpi = res["dprofit_g"].sum(axis=1) - res["fixed"]
     return dict(incr_units_mean=dQ.mean(), incr_units_p10=_q(dQ, .1), incr_units_p90=_q(dQ, .9),
@@ -256,6 +271,9 @@ AGG = {"ALL_CALENDAR": "全部排期活动", "ALL_LIVE": "全部达播", "ALL_EX
 
 
 def run_all(cf: CF, sku_day: pd.DataFrame, cfg: Config) -> dict[str, pd.DataFrame]:
+    """对每个活动和三个合计（全部排期 / 全部达播 / 全部活动）各做一次反事实，输出逐活动、逐单元、逐单品和按类型汇总的表。
+
+    活动之间有重叠，单个活动的增量不能直接相加；合计以 ALL_EXECUTED 为准。"""
     P = cf.P
     masks = activity_masks(P)
     meta = P.act_meta.drop_duplicates("act_id").set_index("act_id")
@@ -325,6 +343,7 @@ def run_all(cf: CF, sku_day: pd.DataFrame, cfg: Config) -> dict[str, pd.DataFram
 
 
 def _act_type(name: str, kind: str = "calendar") -> str:
+    """按活动名称里的关键词归类（618、双11、38节……），只用于汇总展示。"""
     if kind == "live":
         return "达播-" + str(name).split(" ")[0]
     for k, v in [("会员日", "会员日"), ("品牌日", "品牌/品类日"), ("品类日", "品牌/品类日"), ("新品", "新品首发"),

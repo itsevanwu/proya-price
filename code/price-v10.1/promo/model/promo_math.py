@@ -9,6 +9,7 @@ import numpy as np
 
 
 def _weights(k: int, decay: float) -> np.ndarray:
+    """前后窗口的权重：距离越远越小（几何衰减），合计为 1。"""
     w = decay ** np.arange(k)
     return w / w.sum()
 

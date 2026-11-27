@@ -23,10 +23,12 @@ _SAVE_RE = re.compile(r"([^|:]+):省([\d.]+)元")
 
 
 def _norm_code(s: pd.Series) -> pd.Series:
+    """产品编码去掉“-1”“_2”这类后缀，订单和主数据用同一种写法才能关联。"""
     return s.astype("string").str.strip().str.replace(r"[-_]\d+$", "", regex=True)
 
 
 def clean_products(products: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """产品主数据清洗：只留本品牌；同一编码多行时未删除、有成本的优先；按类型和编码前缀区分主品与赠品。"""
     p = products.copy()
     if "brand" in p and cfg.scope.brand:
         p = p[(p["brand"].isna()) | (p["brand"] == cfg.scope.brand)]
@@ -45,6 +47,7 @@ def clean_products(products: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 
 
 def _filter_erp(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """ERP 表只保留本平台、本品牌的行（字段存在且有值时才筛）。"""
     d = df
     if "platform_name" in d and d["platform_name"].notna().any():
         d = d[d["platform_name"].isna() | d["platform_name"].isin(cfg.scope.erp_platforms)]
@@ -122,6 +125,8 @@ def merge_erp(o: pd.DataFrame, erp_d: pd.DataFrame | None, erp_m: pd.DataFrame |
 
 def tag_channel(o: pd.DataFrame, self_live: pd.DataFrame | None, live: pd.DataFrame | None,
                 cfg: Config, log: dict) -> pd.DataFrame:
+    """给订单打渠道标签，优先级 自播 > 达播 > 货架：
+    自播 = 子单号出现在自播订单表；达播 = 商品链接在支付日落在某位达人的排期内。"""
     o = o.copy()
     tags = {"货架": pd.Series(True, index=o.index)}
     o["live_expert"] = pd.NA
@@ -145,6 +150,7 @@ def tag_channel(o: pd.DataFrame, self_live: pd.DataFrame | None, live: pd.DataFr
 
 
 def _dedup_live(live: pd.DataFrame) -> pd.DataFrame:
+    """达播排期去重：同一链接同一天只留一条。"""
     lv = live.dropna(subset=["live_date", "goods_id", "expert_name"]).copy()
     lv["live_date"] = pd.to_datetime(lv["live_date"].str[:10], errors="coerce")
     # 同一商品同一天取 max（按渠道 SQL 口径）
@@ -296,6 +302,7 @@ def daily_sku_panel(items: pd.DataFrame, cfg: Config) -> tuple[pd.DataFrame, pd.
 
 
 def sku_attributes(items: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """单品属性：系列和类目取众数，净实付和净件数求和。"""
     key = cfg.product.sku_key
     it = items.assign(paid_net=items["paid"] * items["keep"], units_net=items["purchase_qty"] * items["keep"])
     g = it.groupby(key)
@@ -309,6 +316,8 @@ def sku_attributes(items: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 
 
 def tiering(attr: pd.DataFrame, n_days: int, cfg: Config) -> pd.DataFrame:
+    """头部 / 长尾分层：按净成交额从高到低累计到 head_cum_share 的单品各自一个建模单元，
+    其余按系列合并为“长尾-系列名”；合并后日均件数仍过小的并入“长尾-其他”。"""
     pc = cfg.product
     a = attr.sort_values("paid_total", ascending=False).reset_index(drop=True)
     a["cum_share"] = a["paid_total"].cumsum() / a["paid_total"].sum()
@@ -318,6 +327,46 @@ def tiering(attr: pd.DataFrame, n_days: int, cfg: Config) -> pd.DataFrame:
     a.loc[(~head).to_numpy() & small, "unit"] = "长尾-其他"
     a["tier"] = np.where(head, "head", "tail")
     return a
+
+
+def series_tokens(text, fc) -> list[str]:
+    """排期“系列线”拆成关键词，并去掉“系列”这类后缀：“红宝石系列、双抗系列” → ["红宝石", "双抗"]。
+
+    主数据的系列名是“赋能鲜颜（红宝石）”，排期写的是“红宝石系列”，带着后缀匹配不上。
+    """
+    out = []
+    for t in re.split(r"[、,，/;；\s]+", str(text)):
+        for suffix in fc.series_suffixes:
+            if t.endswith(suffix) and len(t) > len(suffix):
+                t = t[:-len(suffix)]
+                break
+        if t:
+            out.append(t)
+    return out
+
+
+def platform_nodes_decision(p: pd.DataFrame, cfg: Config) -> tuple[bool, str]:
+    """平台节点行是否并入大促变量，返回（是否并入，写进数据检查的说明）。
+
+    "auto"：建模范围内每个自然年都有平台节点行才并入。只有部分年份整理了平台节点时，
+    并入会让大促变量在这些年份多覆盖很多天，而模型在其他年份学到的系数并不对应这些日子。
+    """
+    mode = cfg.feature.platform_nodes_as_events
+    nodes = p[p["platform_node"]]
+    if mode is True or mode is False:
+        return bool(mode), "按配置并入" if mode else "按配置不并入"
+    if not len(nodes):
+        return False, "排期表没有平台节点行"
+    start, end = pd.Timestamp(cfg.scope.start), pd.Timestamp(cfg.scope.end)
+    years = set(range(start.year, end.year + 1))
+    covered = set()
+    for _, r in nodes.iterrows():
+        if pd.notna(r["start"]) and pd.notna(r["end"]) and r["start"] <= end and r["end"] >= start:
+            covered |= set(range(max(r["start"].year, start.year), min(r["end"].year, end.year) + 1))
+    missing = sorted(years - covered)
+    if missing:
+        return False, f"未并入：{'、'.join(map(str, missing))} 年没有平台节点行，各年口径不一致"
+    return True, "并入：建模范围内每年都有平台节点行"
 
 
 def promo_activities(promos: pd.DataFrame, sku_attr: pd.DataFrame, cfg: Config, log: dict):
@@ -351,19 +400,40 @@ def promo_activities(promos: pd.DataFrame, sku_attr: pd.DataFrame, cfg: Config, 
     event_name = p["act_name"].apply(lambda s: any(k in s for k in cfg.feature.event_keywords))
     calendar_event = p.get("is_big_promo", pd.Series("", index=p.index)).astype("string").eq("1").fillna(False)
     p["is_event"] = (event_name | (p["calendar_2024"] & calendar_event)) & p["系列线"].isna()
-    p["is_event"] |= p["platform_node"]
-    rows = []
-    for _, r in p.loc[~p["platform_node"]].iterrows():
+    # 平台节点是否并入大促变量：各年口径必须一致，否则同一个变量在训练期和测试期含义不同
+    use_nodes, why = platform_nodes_decision(p, cfg)
+    log["platform_nodes_as_events"] = why
+    if use_nodes:
+        p["is_event"] |= p["platform_node"]
+    # 活动 → 单品。先处理点名了系列或单品的行，再处理写“其他”的行（= 同档期没被点名的单品）
+    fc = cfg.feature
+    matched, others = {}, []
+    for i, r in p.loc[~p["platform_node"]].iterrows():
         if r["product_scope"] in {"sku", "series"}:
             match_column = "sku" if r["product_scope"] == "sku" else "series"
             skus = sku_attr.loc[sku_attr[match_column].eq(r["系列线"]), "sku"].tolist()
         elif pd.isna(r["系列线"]) or not str(r["系列线"]).strip():
             skus = sku_attr["sku"].tolist()
         else:
-            toks = [t for t in re.split(r"[、,，/;；\s]+", str(r["系列线"])) if t]
-            m = sku_attr["sku"].astype(str).apply(lambda s: any(t in s for t in toks)) | \
-                sku_attr["series"].astype(str).apply(lambda s: any(t in s for t in toks))
+            toks = series_tokens(r["系列线"], fc)
+            if any(t in fc.series_other_tokens for t in toks):
+                others.append(i)
+                continue
+            names = [n for t in toks for n in fc.series_alias.get(t, [t])]
+            m = sku_attr["sku"].astype(str).apply(lambda s: any(t in s for t in names)) | \
+                sku_attr["series"].astype(str).apply(lambda s: any(t in s for t in names))
             skus = sku_attr.loc[m, "sku"].tolist()
+        matched[i] = skus
+    for i in others:
+        r = p.loc[i]
+        siblings = [j for j in matched if j != i and p.loc[j, "start"] == r["start"] and p.loc[j, "end"] == r["end"]
+                    and pd.notna(p.loc[j, "系列线"]) and str(p.loc[j, "系列线"]).strip()]
+        named = {s for j in siblings for s in matched[j]}
+        # 没有同档期的点名行时无法判断“其他”指什么，按未匹配处理
+        matched[i] = [s for s in sku_attr["sku"].tolist() if s not in named] if siblings else []
+    rows = []
+    for i, r in p.loc[~p["platform_node"]].iterrows():
+        skus = matched[i]
         if not skus:
             log.setdefault("promo_no_sku_match", []).append(r["act_name"])
             continue
@@ -460,6 +530,7 @@ def live_scope(tables: dict, cfg: Config, log: dict) -> dict:
 
 
 def build(tables: dict, cfg: Config) -> dict:
+    """预处理入口。汇总模式转给 agg.build_pre；明细模式在本地完成：订单拆件与分摊 → 单品×日面板 → 分层 → 活动和达播展开。"""
     if "_agg" in tables:  # MaxCompute 汇总模式
         from promo.data.agg import build_pre
         return build_pre(tables, cfg)

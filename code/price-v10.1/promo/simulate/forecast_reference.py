@@ -6,6 +6,7 @@ import numpy as np
 
 @dataclass
 class HistoricalReference:
+    """每个单元、每个预测日对应的若干训练期相似日及其权重，和这些相似日的加权对数销量。"""
     indices: np.ndarray   # unit × forecast day × historical neighbour
     weights: np.ndarray
     log_units: np.ndarray

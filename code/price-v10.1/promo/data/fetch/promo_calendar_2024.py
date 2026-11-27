@@ -38,6 +38,7 @@ BIG_PROMOS = {name for _, name in TYPES[:-1]}
 
 
 def lark(command, *args):
+    """调用飞书命令行读取表格，返回 data 部分；接口报错时抛出异常。"""
     result = subprocess.run(
         ["lark-cli", "sheets", command, "--url", URL, "--as", "user", *args],
         check=True, capture_output=True, text=True,
@@ -49,6 +50,7 @@ def lark(command, *args):
 
 
 def columns(letters):
+    """列字母 → 从 0 开始的列号（A → 0，AA → 26）。"""
     number = 0
     for char in letters:
         number = number * 26 + ord(char) - ord("A") + 1
@@ -56,6 +58,7 @@ def columns(letters):
 
 
 def cell_name(column, row):
+    """列号和行号 → 单元格名（0, 3 → A3），用于回查原格。"""
     name = ""
     column += 1
     while column:
@@ -65,10 +68,12 @@ def cell_name(column, row):
 
 
 def normalize(text):
+    """比较文本前的规范化：去空白，统一逗号和斜杠的全半角。"""
     return re.sub(r"\s+", "", text).replace(",", "，").replace("／", "/")
 
 
 def read_calendar(grid, merges):
+    """读“一行一个渠道、一列一天”的日历表：结合合并单元格信息，还原出每个渠道的活动片段（起止日、原文、档位）。"""
     if grid["col_indices"][4:] != [re.sub(r"\d+$", "", cell_name(i, 3)) for i in range(4, 370)]:
         raise ValueError("日期区必须是 E:NF")
     rows = {}
@@ -116,6 +121,7 @@ def read_calendar(grid, merges):
 
 
 def combine_adjacent(segments):
+    """把相邻日期、原文和档位都相同的片段并成一段。"""
     combined = []
     for segment in segments:
         previous = combined[-1] if combined else None
@@ -155,6 +161,7 @@ def split_rules(raw):
 
 
 def clean_segment(channel, code, scope, segment, revision):
+    """把一个日历片段清洗成若干排期行：拆出价格档和赠品档、适用的商品范围，并给出处理动作（保留 / 待核 / 大促标记等）。"""
     start, end = segment["start"], segment["end"]
     for index, (part, product_scope, target, hint) in enumerate(split_rules(segment["raw"]), 1):
         if code == "tmall" and part == "超品预售A价S赠" and end == DAYS[-1] and segment["grade"] == "B":
@@ -202,6 +209,7 @@ def clean_segment(channel, code, scope, segment, revision):
 
 
 def main():
+    """命令行入口：从飞书读取 2024 年活动节奏表，清洗后写成 CSV 和核对清单。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()

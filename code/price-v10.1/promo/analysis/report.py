@@ -56,12 +56,17 @@ VAR_CN = {"x_price": "规范到手价降幅", "x_order": "玩法券叠加深度"
 
 
 def _read(d: Path, name: str) -> pd.DataFrame | None:
+    """读结果目录下的一张 CSV；不存在时返回 None。"""
     f = d / f"{name}.csv"
     return pd.read_csv(f) if f.exists() else None
 
 
 # ---------------------------------------------------------------- 由 mmm.pkl 计算拟合与分解
 def model_tables(out: Path, cfg: Config, mmm=None) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """模型拟合表和销量分解表（按日 × 单元）。算过一次就缓存成 CSV，旧结果目录可直接复用。
+
+    分解用 Shapley 值：对数模型里各组因素是乘法关系，“分别去掉一组”的差额相加会超过总量；
+    Shapley 取每组在其他组去掉或保留的各种组合下的平均边际贡献，各部分之和恰好等于实际销量。"""
     fit_f, dec_f = out / "fit_daily.csv", out / "decomposition_daily.csv"
     if fit_f.exists() and dec_f.exists():
         return pd.read_csv(fit_f, parse_dates=["date"]), pd.read_csv(dec_f, parse_dates=["date"])
@@ -289,6 +294,7 @@ def extra_tables(out: Path, cfg: Config, mmm=None) -> dict:
 
 
 def _fig_baseline(bd: pd.DataFrame):
+    """图：基础销量再拆成趋势水平、季节、星期、大促变量、爆发日（按周堆叠）。"""
     import plotly.graph_objects as go
     d = bd.groupby("date")[BASE_PARTS + ["实际"]].sum()
     w = d.resample("W").sum().reset_index()
@@ -321,6 +327,7 @@ def _tbl_baseline(bd: pd.DataFrame, dec: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def _fig_ad_response(ar: pd.DataFrame):
+    """图：各单元的广告响应曲线，花费 0–2 倍对应的广告件数，可切换单元。"""
     import plotly.graph_objects as go
     order = ["全店"] + (ar[(ar.unit != "全店") & (ar.mult == 1.0)].sort_values("spend_per_day", ascending=False).unit.tolist())
     fig = go.Figure()
@@ -363,6 +370,7 @@ def _tbl_ad_response(ar: pd.DataFrame) -> pd.DataFrame:
 
 
 def _fig_prior_post(pp: pd.DataFrame):
+    """图：促销系数和广告参数的先验与后验箱线图，用来看结果是数据估出来的还是先验给的。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     labs = list(dict.fromkeys(pp["label"]))
@@ -390,6 +398,7 @@ def _fig_prior_post(pp: pd.DataFrame):
 
 
 def _fig_depth_response(dr: pd.DataFrame):
+    """图：各单元的力度响应曲线，力度倍数对应的增量件数和增量利润，可切换单元。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     order = dr[dr.mult == 1.0].sort_values("incr_units_mean", ascending=False).unit.tolist()
@@ -422,6 +431,7 @@ def _fig_depth_response(dr: pd.DataFrame):
 
 
 def _tbl_depth_response(dr: pd.DataFrame) -> pd.DataFrame:
+    """表：各单元历史力度下的增量与利润、盈利概率，以及利润最高的力度倍数。"""
     rows = []
     for u, d in dr.groupby("unit"):
         d = d.sort_values("mult")
@@ -447,6 +457,7 @@ def _unit_skus(out: Path) -> pd.DataFrame | None:
 
 
 def _fig_fit(fit: pd.DataFrame, us: pd.DataFrame | None = None):
+    """图：每日实际件数 vs 模型预测（含 80% 区间），可切换单元。"""
     import plotly.graph_objects as go
     units = ["全店"] + sorted(fit["unit"].unique(), key=lambda u: -fit.loc[fit.unit == u, "actual"].sum())
     nsku = dict(zip(us["unit"], us["n_sku"])) if us is not None else {}
@@ -471,6 +482,7 @@ def _fig_fit(fit: pd.DataFrame, us: pd.DataFrame | None = None):
 
 
 def _fig_decomp(dec: pd.DataFrame):
+    """图：每周销量拆成基础、促销力度、达播、广告。"""
     import plotly.graph_objects as go
     d = dec.groupby("date")[["基础销量", "促销力度", "达播", "广告", "实际"]].sum().reset_index()
     w = d.set_index("date").resample("W").sum().reset_index()
@@ -493,6 +505,7 @@ def _fig_decomp(dec: pd.DataFrame):
 
 
 def _fig_top(act: pd.DataFrame, n=25):
+    """图：增量最大的 n 个活动（横条 + 80% 区间）。"""
     import plotly.graph_objects as go
     s = act[~act.act_id.astype(str).str.startswith("ALL")].copy()
     s["label"] = s.act_name.astype(str) + "（" + s.start.astype(str).str[:10] + "）"
@@ -512,6 +525,7 @@ def _fig_top(act: pd.DataFrame, n=25):
 
 
 def _fig_waterfall(act: pd.DataFrame):
+    """图：增量利润瀑布，量的贡献 → 各项漏损 → 增量利润。"""
     import plotly.graph_objects as go
     rows = act[act.act_id.isin(["ALL_CALENDAR", "ALL_LIVE", "ALL_EXECUTED"])]
     figs = []
@@ -531,6 +545,7 @@ def _fig_waterfall(act: pd.DataFrame):
 
 
 def _fig_types(bt: pd.DataFrame):
+    """图：按活动类型汇总的增量件数和增量利润。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     b = bt.sort_values("incr_profit")
@@ -544,6 +559,7 @@ def _fig_types(bt: pd.DataFrame):
 
 
 def _fig_scatter(act: pd.DataFrame):
+    """图：每个活动的增量件数 vs 增量利润散点，右下角是卖得多但不赚钱的活动。"""
     import plotly.express as px
     s = act[~act.act_id.astype(str).str.startswith("ALL")].copy()
     s["类型"] = s.kind.map(KIND_CN)
@@ -557,6 +573,7 @@ def _fig_scatter(act: pd.DataFrame):
 
 
 def _fig_timeline(act: pd.DataFrame):
+    """图：排期活动时间线，颜色表示日均增量。"""
     import plotly.express as px
     s = act[act.kind == "calendar"].copy()
     if s.empty:
@@ -572,6 +589,7 @@ def _fig_timeline(act: pd.DataFrame):
 
 
 def _fig_sku(sku: pd.DataFrame, n=25):
+    """图：全部活动合计的单品增量排行。"""
     import plotly.graph_objects as go
     t = sku.groupby("sku")[["incr_units_mean", "incr_profit_mean"]].sum().sort_values("incr_units_mean").tail(n)
     fig = go.Figure(go.Bar(y=t.index, x=t.incr_units_mean, orientation="h", marker_color="#2F6FDE",
@@ -581,6 +599,7 @@ def _fig_sku(sku: pd.DataFrame, n=25):
 
 
 def _fig_plans(ps: pd.DataFrame):
+    """图：待审批方案的增量利润和 80% 区间。"""
     import plotly.graph_objects as go
     d = ps.iloc[::-1]
     lab = [f"{i} {str(n)[:28]}" for i, n in zip(d["plan_id"], d["plan_name"])]
@@ -596,6 +615,7 @@ def _fig_plans(ps: pd.DataFrame):
 
 
 def _fig_scan(ds: pd.DataFrame, names: dict | None = None):
+    """图：力度扫描曲线，每个方案一张；空心点表示超出历史范围。"""
     import plotly.graph_objects as go
     figs = []
     names = names or {}
@@ -621,6 +641,7 @@ def _fig_scan(ds: pd.DataFrame, names: dict | None = None):
 
 
 def _fig_rhat(rh: pd.DataFrame):
+    """图：各参数的 R-hat，超过 1.1 标红。"""
     import plotly.graph_objects as go
     r = rh.dropna(subset=["rhat_max"]).sort_values("rhat_max")
     fig = go.Figure(go.Bar(y=r.param, x=r.rhat_max, orientation="h",
@@ -631,6 +652,7 @@ def _fig_rhat(rh: pd.DataFrame):
 
 
 def _fig_coef(nm: pd.DataFrame, pc: pd.DataFrame | None):
+    """图：促销系数在 Meridian 和两种面板回归里的估计对照。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     cols = 1 + (0 if pc is None else pc.spec.nunique())
@@ -656,6 +678,7 @@ def _fig_coef(nm: pd.DataFrame, pc: pd.DataFrame | None):
 
 
 def _fig_backtest(bd: pd.DataFrame, ba: pd.DataFrame | None):
+    """图：回测期每日实际 vs 预测，以及活动窗口误差与朴素预测的对比。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     folds = list(bd.cutoff.unique())
@@ -683,6 +706,7 @@ def _fig_backtest(bd: pd.DataFrame, ba: pd.DataFrame | None):
 
 
 def _fig_channel(ch: pd.DataFrame):
+    """图：各渠道净件数（按月）。"""
     import plotly.express as px
     m = ch.groupby(["month", "channel"])["units"].sum().reset_index()
     fig = px.bar(m, x="month", y="units", color="channel", labels={"units": "净件数", "month": "月份", "channel": "渠道"},
@@ -691,6 +715,7 @@ def _fig_channel(ch: pd.DataFrame):
 
 
 def _fig_refund(rr: pd.DataFrame):
+    """图：净件数与退款率（按月）。"""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
     fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -717,13 +742,17 @@ tr.warn td{background:#FFF5F5}.toc a{margin-right:14px;font-size:14px;color:#2F6
 
 
 class Doc:
+    """拼 HTML 的小工具：依次追加文字段落和 Plotly 图，第一张图负责带上 Plotly 脚本。"""
     def __init__(self, cdn: bool):
+        """cdn=True 时从网络加载 Plotly，否则内嵌进文件（离线可打开，文件较大）。"""
         self.parts, self.n, self.cdn = [], 0, cdn
 
     def add(self, s: str):
+        """追加一段 HTML。"""
         self.parts.append(s)
 
     def fig(self, f, h=None):
+        """追加一张图；图为 None 时跳过。"""
         if f is None:
             return
         f.update_layout(template="plotly_white", margin=dict(l=10, r=10, t=40, b=10), font=dict(size=12),
@@ -735,6 +764,7 @@ class Doc:
 
 
 def _fmt(v, unit=""):
+    """把数字写成中文习惯的量级：亿、万，其余带千分位。"""
     if v is None or (isinstance(v, float) and not np.isfinite(v)):
         return "—"
     a = abs(v)
@@ -744,6 +774,7 @@ def _fmt(v, unit=""):
 
 def build(out: Path, cfg: Config, backtest: Path | None = None, cdn: bool = False, *,
           mmm=None, formal_backtest: Path | None = None) -> Path:
+    """读取结果目录里的各张表，生成 report.html（八个部分：拟合、分解、活动、单品、方案、诊断、回测、数据）。"""
     act = _read(out, "activity_incremental")
     if act is None:
         raise FileNotFoundError(f"{out} 下没有 activity_incremental.csv")
@@ -1008,6 +1039,7 @@ def meridian_summary(out: Path) -> Path | None:
 
 
 def main(argv=None):
+    """命令行入口：为已有结果目录生成报告，可附上回测结果。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=MODEL_RESULT_DIR, help="run_pipeline 的输出目录")
     ap.add_argument("--backtest", help="backtest 的输出目录（可选）")

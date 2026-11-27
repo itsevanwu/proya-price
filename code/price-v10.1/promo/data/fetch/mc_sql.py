@@ -43,16 +43,19 @@ def S(expr: str) -> str:
 
 
 def _in(vals) -> str:
+    """把列表写成 SQL 的 IN 列表，单引号转义。"""
     return ", ".join("'" + str(v).replace("'", "''") + "'" for v in vals)
 
 
 def _where(cfg: Config, table: str, *conds: str) -> str:
+    """拼 WHERE：配置里该表的筛选条件 + 传入的条件。"""
     extra = cfg.where.get(table, "")
     cs = [c for c in (extra, *conds) if c]
     return ("WHERE " + " AND ".join(f"({c})" for c in cs)) if cs else ""
 
 
 def _has(cfg: Config, name: str) -> bool:
+    """配置里是否提供了这张（可选）表。"""
     return bool(cfg.tables.get(name))
 
 
@@ -61,6 +64,7 @@ _LIVE_DATE = f"^{_LIVE_TOKEN}$"
 
 
 def _live_date_iso(token: str, fallback_year: str) -> str:
+    """把“2026.1.7”或“1.7”这样的日期片段转成 YYYY-MM-DD 的 SQL 表达式；缺年份时用参照年份。"""
     year = f"COALESCE(NULLIF(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 2), ''), {fallback_year})"
     month = f"LPAD(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 3), 2, '0')"
     day = f"LPAD(REGEXP_EXTRACT({token}, '{_LIVE_DATE}', 4), 2, '0')"
@@ -68,6 +72,8 @@ def _live_date_iso(token: str, fallback_year: str) -> str:
 
 
 def _live_window_ctes(cfg: Config) -> list[str]:
+    """达人专场排期的“成交区间”文本 → 逐段起止日期，并标出格式或日期有问题的片段。
+    原文形如“2025.10.21-10.24&10.31-11.11”，用 & 分段，段内用 - 表示起止。"""
     source = cfg.live_source_key
     # 针对原表已知的一行年份笔误，保留原文及修正标记以便回查。
     known_typo = ("TRIM(product_id) = '998270791065' AND TRIM(live_date) = '2026/1/7' "
@@ -114,6 +120,7 @@ def _live_window_ctes(cfg: Config) -> list[str]:
 
 
 def _live_ctes(cfg: Config, start: str, end: str) -> list[str]:
+    """达播日维表 lv（商品链接 × 日 → 达人）。按成交区间时把每段展开到日；同一链接同一天李佳琦优先。"""
     source = cfg.live_source_key
     if cfg.live_date_basis == "transaction_dates":
         first, last = date.fromisoformat(start), date.fromisoformat(end)
@@ -325,6 +332,8 @@ def _chan_where(cfg: Config) -> str:
 
 
 def q_sku_day(cfg: Config, start: str, end: str) -> str:
+    """核心结果：单品 × 支付日 的毛件、退款件、净件、各项金额和成本、分渠道件数与实付，
+    以及两阶段价格比的线性 10% 分位（规范到手价、极限到手价）。"""
     q = cfg.rules.peak_quantile
     chans = list(cfg.channel_cols.items())
     known = _in([c for c, _ in chans])
@@ -380,6 +389,7 @@ FROM it3{_chan_where(cfg)} GROUP BY code_norm, sku, pay_date"""
 
 
 def q_sku_attr(cfg: Config, start: str, end: str) -> str:
+    """单品属性：系列、三级类目、净实付、净件数。"""
     return base_ctes(cfg, start, end) + f"""
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
        sku, MAX(series) AS series, MAX(third_category) AS third_category,
@@ -388,17 +398,20 @@ FROM it3{_chan_where(cfg)} GROUP BY sku"""
 
 
 def q_goods_map(cfg: Config, start: str, end: str) -> str:
+    """商品链接 × 单品 的主品件数，用来把达播排期的链接对应到单品。"""
     return base_ctes(cfg, start, end) + f"""
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version, goods_id, sku,
        COUNT(1) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
 
 
 def q_channel_counts(cfg: Config, start: str, end: str) -> str:
+    """各渠道的去重子单数。"""
     return base_ctes(cfg, start, end) + f"""
 SELECT {ORDER_QUANTITY_VERSION} AS order_quantity_version, channel, COUNT(1) AS n FROM o5 GROUP BY channel"""
 
 
 def q_checks(cfg: Config, start: str, end: str) -> str:
+    """一行数据检查计数：原始行数、去重、ERP 匹配、预售、退款、未匹配件数、自播匹配等。"""
     t = cfg.tables
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     sl = ""
@@ -465,6 +478,7 @@ JOIN itc ON raw.k = itc.k JOIN nm ON raw.k = nm.k{' JOIN slc ON raw.k = slc.k' i
 
 
 def q_source_day(cfg: Config, start: str, end: str) -> str:
+    """逐支付日的宽表子单数，用来发现源数据断日。"""
     day = "SUBSTR(CAST(pay_time AS STRING), 1, 10)"
     filters = _where(cfg, 'orders', f"platform_name IN ({_in(cfg.platforms)})", f"{day} BETWEEN '{start}' AND '{end}'")
     return f"""SELECT {day} AS dt, COUNT(DISTINCT oid) AS source_orders
@@ -486,17 +500,20 @@ GROUP BY i.sku, SUBSTR(o.pay_date, 1, 7)"""
 
 
 def q_platform_counts(cfg: Config, start: str, end: str) -> str:
+    """各平台的订单行数，用来核对淘宝 / 天猫的取值。"""
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     return f"""SELECT platform_name, COUNT(1) AS n FROM {cfg.tables['orders']} {_where(cfg, 'orders', rng)} GROUP BY platform_name"""
 
 
 def q_refund_status_counts(cfg: Config, start: str, end: str) -> str:
+    """退款状态的分布。"""
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     return (f"SELECT CAST(refund_status AS STRING) AS refund_status, COUNT(1) AS n FROM {cfg.tables['orders']} "
             f"{_where(cfg, 'orders', f'platform_name IN ({_in(cfg.platforms)})', rng)} GROUP BY CAST(refund_status AS STRING)")
 
 
 def q_coupons(cfg: Config, start: str, end: str) -> str:
+    """把优惠描述拆成“券名：省 X 元”，按券名汇总次数和金额，用来判断哪些券由平台出资。"""
     rng = f"SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
     return f"""WITH c0 AS (
   SELECT part FROM {cfg.tables['orders']}
@@ -512,6 +529,7 @@ SELECT coupon, COUNT(1) AS cnt, SUM(saved) AS saved FROM c1 WHERE coupon IS NOT 
 
 
 def q_expense_day(cfg: Config, start: str, end: str) -> str:
+    """投放花费：日 × 大单品名，按渠道（货架 / 自播 / 李佳琦 / 二梯队达播）分列。"""
     dt = "SUBSTR(CAST(date_time AS STRING), 1, 10)"
     kw = " OR ".join(f"channel1 LIKE '%{k}%'" for k in cfg.ad_channel_keywords)
     known = _in(list(cfg.channel_cols))
@@ -523,21 +541,25 @@ GROUP BY {dt}, big_product_name"""
 
 
 def q_gift_mapping(cfg: Config, start: str, end: str) -> str:
+    """主赠映射表原样取回：完整编码组合 → 主品编码、赠品编码。"""
     return (f"SELECT final_code_combination, main_product_code, gift_product_code "
             f"FROM {cfg.tables['gift_mapping']} {_where(cfg, 'gift_mapping')}")
 
 
 def q_products(cfg: Config, start: str, end: str) -> str:
+    """产品主数据原样取回（只取本品牌）。"""
     return (f"SELECT product_code, product_name, third_category, single_name, product_grading, product_cost, retail_price, "
             f"deleted, brand, series, product_type, product_echelon, single_name_summary FROM {cfg.tables['products']} "
             f"{_where(cfg, 'products', f"brand IS NULL OR brand = '{cfg.brand}'" if cfg.brand else '')}")
 
 
 def q_promotions(cfg: Config, start: str, end: str) -> str:
+    """清洗后的活动排期原样取回。"""
     return f"SELECT * FROM {cfg.tables['promotions']} {_where(cfg, 'promotions')}"
 
 
 def q_live(cfg: Config, start: str, end: str) -> str:
+    """按日展开的达播排期：日期、商品链接、达人。"""
     if cfg.live_date_basis == "transaction_dates":
         return "WITH " + ",\n".join(_live_ctes(cfg, start, end)) + "\nSELECT live_date, goods_id, expert_name FROM lv"
     dates = f"SUBSTR(CAST(live_date AS STRING), 1, 10) BETWEEN '{start}' AND '{end}'"
@@ -545,6 +567,7 @@ def q_live(cfg: Config, start: str, end: str) -> str:
 
 
 def q_live_window_issues(cfg: Config, start: str, end: str) -> str:
+    """成交区间解析有问题或做过修正的片段清单，供人工核对。"""
     return "WITH " + ",\n".join(_live_window_ctes(cfg)) + """
 SELECT DISTINCT goods_id, influencer, broadcast_date, transaction_dates, segment,
        first_date, last_date, COALESCE(issue, '已修正已知年份笔误') AS issue
@@ -574,6 +597,7 @@ QUERIES = {
 
 
 def available(cfg: Config) -> list[str]:
+    """按配置里实际提供了哪些可选表，列出本次能执行的查询。"""
     out = []
     for name in QUERIES:
         if name in ("goods_map", "quantity_bridge") and not _has(cfg, "erp_detail"):

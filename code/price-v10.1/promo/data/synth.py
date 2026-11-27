@@ -102,6 +102,7 @@ def _calendar(rng) -> list[dict]:
 
 
 def _is_event(name: str, cfg: Config) -> bool:
+    """活动名称里是否含大促关键词。"""
     return any(k in name for k in cfg.feature.event_keywords)
 
 
@@ -133,6 +134,11 @@ def _live_schedule(rng, acts, dates, names, cfg) -> list[tuple[int, int, str]]:
 
 
 def generate(cfg: Config, seed: int = 2025, orders_scale: float = 1.0) -> dict:
+    """生成一整套带真值的合成数据（十张源表 + 逐活动的真实增量）。
+
+    需求按与模型相同的结构生成：基础销量 × 季节 × 大促流量 × 广告 × 促销力度（含观望、回落、蚕食）× 达播，
+    并刻意放入真实数据里会遇到的问题（预售未付尾款、部分退款、重复子单、其他平台订单、关联不上的名称）。
+    用途：验证整条流程能否跑通，以及估计结果离真值有多远。"""
     rng = np.random.default_rng(seed)
     dates = pd.date_range(cfg.scope.start, cfg.scope.end, freq="D")
     T, G = len(dates), len(SKUS)
@@ -470,6 +476,7 @@ def generate(cfg: Config, seed: int = 2025, orders_scale: float = 1.0) -> dict:
 
 
 def write(cfg: Config, out_dir: str, **kw) -> dict:
+    """生成合成数据并按源表文件名写到目录，真值另存为 truth_activity.csv。"""
     from pathlib import Path
     res = generate(cfg, **kw)
     p = Path(out_dir)

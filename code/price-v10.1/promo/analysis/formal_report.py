@@ -11,6 +11,7 @@ from promo.config import AGG_DATA_DIR, LEGACY_AGG_DATA_DIR
 
 
 def build(root, data_dir):
+    """读取一次正式训练的全部产物，核对输入和代码的指纹，恢复首折模型，补算归因结果并生成报告。"""
     from promo.config import Config
     from promo.analysis.formal_run import checkpoint_load, digest, write_json
 
@@ -93,6 +94,7 @@ def build(root, data_dir):
 
 
 def generate(root, data_dir):
+    """带文件锁地生成报告，并把进度写到 report_progress.json，避免两个进程同时写。"""
     import fcntl
     from promo.analysis.formal_run import now, write_json
     progress = root / "report_progress.json"
@@ -109,6 +111,7 @@ def generate(root, data_dir):
 
 
 def main():
+    """命令行入口：为指定的正式训练目录生成报告；--wait 时等训练结束再生成。"""
     from promo.analysis.formal_run import DEFAULT_OUT, status
 
     parser = argparse.ArgumentParser(description=__doc__)

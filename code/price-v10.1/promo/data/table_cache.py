@@ -11,6 +11,7 @@ import pandas as pd
 
 
 def read_csv_files(files, cache_dir=None):
+    """读入并合并一组 CSV。给了缓存目录时，按“路径 + 大小 + 修改时间”建 Parquet 缓存，源文件一变缓存自动失效。"""
     files = [Path(f) for f in files]
     key = [(str(f.resolve()), f.stat().st_mtime_ns, f.stat().st_size) for f in files]
     if cache_dir is None or os.environ.get("PRICE_DISABLE_TABLE_CACHE") == "1":

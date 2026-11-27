@@ -209,6 +209,7 @@ class ForecastIntegrationTests(unittest.TestCase):
 
         cfg = copy.deepcopy(self.cfg)
         names = self.train.treatments()[1][::-1]
+        cfg.model.gift_geo_prior_sd = None  # 对照：Meridian 默认的单元间差异先验
         original = build_spec(self.train, names, cfg).prior
         cfg.model.gift_geo_prior_sd = .05
         pooled = build_spec(self.train, names, cfg).prior

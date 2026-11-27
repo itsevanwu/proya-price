@@ -30,6 +30,7 @@ from promo.runtime import chain_batches, get_runtime
 
 
 def kpi_array(P: Panel, cfg: Config) -> np.ndarray:
+    """模型的被解释变量：默认 log(1 + 净件数)。"""
     u = P.money["units"].astype(float)
     return np.log1p(u) if cfg.model.kpi_transform == "log" else u
 
@@ -50,6 +51,7 @@ def media_arrays(P: Panel, cfg: Config) -> tuple[np.ndarray, np.ndarray]:
 
 
 def build_input_data(P: Panel, treat: np.ndarray, treat_names: list, cfg: Config):
+    """把面板装进 Meridian 的 InputData：单元当作 geo，优惠变量作为非媒体处理变量，广告作为媒体变量。"""
     from meridian.data import nd_array_input_data_builder as ndb
     b = ndb.NDArrayInputDataBuilder(kpi_type="non_revenue")
     b.geos = list(P.units)
@@ -71,6 +73,11 @@ def build_input_data(P: Panel, treat: np.ndarray, treat_names: list, cfg: Config
 
 
 def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | None = None):
+    """模型设定和先验。要点：
+    - 优惠变量：系数先验 Normal(0, sd)，0 = 常态日水平；
+    - 控制变量：大促、星期各单元基本共享，季节允许小幅差异；
+    - 广告：贡献占比先验 + 收窄的滞后和饱和先验，作为控制项吸收投放的影响；
+    - holdout：回测时留出的单元×日不参与估计。"""
     from meridian import backend
     from meridian.model import prior_distribution, spec
     mc = cfg.model
@@ -131,6 +138,7 @@ def build_spec(P: Panel, treat_names: list, cfg: Config, holdout: np.ndarray | N
 
 def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None = None, *,
         target_accept: float | None = None, progress_callback=None):
+    """建模并采样，返回（模型, 优惠变量名）。quick=True 用少量样本，只为跑通。"""
     from meridian.model import model
     treat, names = P.treatments()
     data = build_input_data(P, treat, names, cfg)
@@ -154,6 +162,8 @@ def fit(P: Panel, cfg: Config, quick: bool = False, holdout: np.ndarray | None =
 
 
 def diagnostics(mmm, treat_names: list, P: Panel) -> dict[str, pd.DataFrame]:
+    """收敛（R-hat）、拟合优度、优惠变量系数（含“后验 sd ÷ 先验 sd”和单元间差异）、残差标准差，
+    以及 Meridian 自带的模型检查和共线性检查。"""
     from meridian.analysis import analyzer
     an = analyzer.Analyzer(mmm)
     out = {}

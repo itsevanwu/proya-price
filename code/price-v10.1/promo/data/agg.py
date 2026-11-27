@@ -28,6 +28,7 @@ ORDER_RESULTS = ("sku_day", "sku_attr", "code_day", "goods_map", "checks")
 
 
 def _read(d: Path, name: str, cache_dir=None) -> pd.DataFrame | None:
+    """读一张汇总结果：单个 CSV，或一个目录下按日期切块的多个 CSV（合并）。计数类小表保留分块标记 _chunk。"""
     f = d / f"{name}.csv"
     if f.exists():
         df = read_csv_files([f], cache_dir)
@@ -43,6 +44,7 @@ def _read(d: Path, name: str, cache_dir=None) -> pd.DataFrame | None:
 
 
 def _num(df: pd.DataFrame, skip=()) -> pd.DataFrame:
+    """把除 skip 以外的列转成数值；空串和 NULL 记为缺失。"""
     for c in df.columns:
         if c not in skip:
             df[c] = pd.to_numeric(df[c].replace({"": np.nan, "\\N": np.nan, "NULL": np.nan}), errors="coerce")
@@ -50,6 +52,8 @@ def _num(df: pd.DataFrame, skip=()) -> pd.DataFrame:
 
 
 def apply_manifest(cfg, path, start=None, end=None, all_channels=False):
+    """读取数清单 manifest.json，把取数时的口径（渠道、平台、单品字段、峰值分位、计件版本）写进设定，
+    保证建模口径与取数口径一致；建模日期超出取数范围时报错。"""
     cfg.mc.order_quantity_version = None
     if not path.exists():
         return
@@ -77,6 +81,8 @@ def apply_manifest(cfg, path, start=None, end=None, all_channels=False):
 
 
 def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dict:
+    """读入一批汇总结果并校验口径版本（赠品映射版本、主品计件版本必须整批一致），
+    再整理成与明细模式相同的表结构，后面的特征和建模代码不用区分来源。"""
     d = Path(cfg.source.data_dir)
     apply_manifest(cfg, d / "manifest.json", start, end, all_channels)
     agg = {}
@@ -156,6 +162,7 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
 
 
 def _scope_summaries(agg: dict, cfg: Config) -> dict:
+    """计数类小表按建模日期范围筛选分块后合计。部分重叠的分块只能整块计入。"""
     summaries = agg.copy()
     for name in CHUNK_SUMMARIES:
         df = agg.get(name)
@@ -175,6 +182,7 @@ def _scope_summaries(agg: dict, cfg: Config) -> dict:
 
 
 def _log_from_checks(agg: dict) -> dict:
+    """把 SQL 算好的各项计数整理成数据检查用的日志字典（匹配率、退款、未匹配件数等）。"""
     c = agg["checks"].iloc[0].to_dict()
     g = lambda k: float(c.get(k, 0) or 0)  # noqa: E731
     dedup = max(g("orders_dedup"), 1)
@@ -243,6 +251,8 @@ def _keep_channels(sd: pd.DataFrame, cfg: Config, inv: dict, money: list, log: d
 
 
 def build_pre(tables: dict, cfg: Config) -> dict:
+    """汇总模式下的预处理：组装单品×日面板、分渠道件数、两阶段峰值、单品属性与分层、活动和达播的展开。
+    返回的结构与 preprocess.build（明细模式）一致。"""
     agg = _scope_summaries(tables["_agg"], cfg)
     log = _log_from_checks(agg)
     basis = {0: "旧汇总按编码位置计件", 1: "ERP num", 2: "订单宽表主品编码位置"}

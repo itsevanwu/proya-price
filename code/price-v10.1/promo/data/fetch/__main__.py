@@ -20,6 +20,7 @@ DEFAULT_CONFIG = Path(__file__).with_name("config.toml")
 
 
 def chunks(start, end, mode):
+    """把日期范围切成块：按月、半月或周。返回 [(起, 止), ...]，两端都含。"""
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     while first <= last:
         if mode == "week":
@@ -34,16 +35,19 @@ def chunks(start, end, mode):
 
 
 def ranges(cfg, name):
+    """某个查询要执行的日期块；维表类查询不切块。"""
     if mc_sql.QUERIES[name][1]:
         return chunks(cfg.start, cfg.end, cfg.chunk)
     return [(cfg.start, cfg.end)]
 
 
 def sql_for(cfg, name, start, end):
+    """渲染某个查询在给定日期块上的 SQL（分区条件随日期块变化）。"""
     return mc_sql.QUERIES[name][0](cfg.for_dates(start, end), start, end)
 
 
 def render(cfg, out, names):
+    """只生成 SQL 文件不执行，用于离线预览或在 DataWorks 手动执行。"""
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
         folder = out / name
@@ -56,12 +60,14 @@ def render(cfg, out, names):
 
 
 def connect():
+    """用环境变量里的凭证连接 MaxCompute。凭证不进仓库。"""
     from odps import ODPS
     return ODPS(os.environ["ODPS_ACCESS_ID"], os.environ["ODPS_ACCESS_KEY"],
                 project=os.environ["ODPS_PROJECT"], endpoint=os.environ["ODPS_ENDPOINT"])
 
 
 def read_blocks(client, cfg, name, start, end):
+    """执行一个日期块的查询。结果达到行数上限时把日期对半拆开重查，直到每块都低于上限。"""
     instance = client.execute_sql(sql_for(cfg, name, start, end))
     with instance.open_reader(tunnel=False) as reader:
         rows = [row.values for row in reader]
@@ -79,6 +85,7 @@ def read_blocks(client, cfg, name, start, end):
 
 
 def write_table(client, cfg, destination, name):
+    """把一个查询的全部日期块写进同一个 CSV，每行末尾带上所属分块 _chunk。"""
     header, count = None, 0
     with destination.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
@@ -96,6 +103,7 @@ def write_table(client, cfg, destination, name):
 
 
 def publish(stage, out):
+    """用原子交换把新结果目录换上去：中途中断时，读者看到的要么是旧的完整结果，要么是新的。"""
     if not out.exists():
         stage.rename(out)
         return
@@ -107,6 +115,7 @@ def publish(stage, out):
 
 
 def manifest_for(cfg, names):
+    """生成取数清单：日期、源表、口径设定、导出了哪些结果。建模时据此核对口径。"""
     settings = asdict(cfg)
     for key in ("chunk", "max_rows", "out"):
         settings.pop(key)
@@ -125,6 +134,7 @@ def manifest_for(cfg, names):
 
 
 def fetch(cfg, out, names):
+    """完整取数：加锁 → 在临时目录里逐表导出 → 全部成功后才发布。--only 时保留同口径的其他结果。"""
     out = out.resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     manifest = manifest_for(cfg, names)
@@ -165,6 +175,7 @@ def fetch(cfg, out, names):
 
 
 def main(argv=None):
+    """命令行入口：python -m promo.data.fetch [--start --end --out --only --render-only]。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     for key in ("start", "end", "out"):

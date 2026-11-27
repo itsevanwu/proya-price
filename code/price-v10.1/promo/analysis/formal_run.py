@@ -28,24 +28,18 @@ FOLDS = [("2025-12-31", "2026-09-30"), ("2026-02-28", "2026-04-30"),
 
 
 def configure_variant(cfg, variant):
-    if variant not in VARIANTS:
-        raise ValueError(f"未知优化方案 {variant}")
-    cfg.model.gift_geo_prior_sd = 0.05
-    if variant in ("combined", "calibration"):
-        cfg.model.forecast_reference_days = 14
-        cfg.model.forecast_trend_half_life = 28.0
-    if variant in ("combined", "response"):
-        cfg.feature.use_squared_depth = False
-        cfg.feature.saturate_price_depth = True
-        cfg.feature.event_stage_controls = True
-        cfg.feature.peak_ratio = 0.0
+    """三个对比方案的定义放在 promo.config.apply_variant，主流程和正式回测共用同一份。"""
+    from promo.config import apply_variant
+    apply_variant(cfg, variant)
 
 
 def now():
+    """当前 UTC 时间的 ISO 字符串，用作心跳和时间戳。"""
     return datetime.now(timezone.utc).isoformat()
 
 
 def write_json(path, value):
+    """先写临时文件再替换，保证读者不会读到写了一半的 JSON。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
@@ -54,10 +48,12 @@ def write_json(path, value):
 
 
 def git(*args):
+    """在仓库根目录执行 git 命令并返回输出。"""
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
 def digest(path):
+    """文件的 SHA-256，用来给输入数据和代码做指纹。"""
     h = hashlib.sha256()
     with Path(path).open("rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -85,6 +81,7 @@ def checkpoint_save(folder, model, panel, cfg):
 
 
 def checkpoint_load(folder):
+    """把分片合并、校验后恢复 (模型, 训练面板, 设定)。只应加载自己生成的存档（pickle 不安全）。"""
     folder = Path(folder)
     meta = json.loads((folder / "checkpoint.json").read_text())
     temp = folder / "restore.tmp"
@@ -114,7 +111,7 @@ def preflight(a):
     from promo.config import Config, apply_spec
     from promo.simulate.forecast_reference import historical_reference
 
-    cfg = apply_spec(Config(), "v10")
+    cfg = apply_spec(Config(), "v11")
     configure_variant(cfg, a.variant)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
@@ -205,6 +202,9 @@ def check_sampling(panel, cfg, target_accept):
 
 
 def worker(a):
+    """单折工作进程：训练（或恢复存档）→ 核对预测公式 → 构造测试期输入 → 生成预测分布 → 按日、月、活动窗口评分。
+
+    训练期的单品映射、常态价基准、变换参数都在切点处冻结，测试期销量不回流。"""
     import numpy as np
     import pandas as pd
     from promo.data import agg
@@ -227,7 +227,7 @@ def worker(a):
         print(f"[{snapshot['updated_at']}] {a.worker_cutoff} {name}{detail}", flush=True)
         write_json(folder / "stage.json", snapshot)
     stage("读取输入")
-    cfg = apply_spec(Config(), "v10")
+    cfg = apply_spec(Config(), "v11")
     configure_variant(cfg, a.variant)
     cfg.runtime = runtime.options(a)
     runtime.initialize(cfg)
@@ -264,6 +264,18 @@ def worker(a):
     coverage["coverage_share"] = coverage.modeled_actual.div(denominator.where(denominator.gt(0)))
     naive = np.broadcast_to(training.money["units"][:, -28:].mean(1, keepdims=True), actual.shape)
     daily, unit_daily, monthly, scores = forecasting.summarize(draws, actual, dates, panel.units, naive)
+    # 相似日校准只保留模型一半的响应，校准后的精度不能说明促销系数估得对不对。
+    # 所以同时给出不做校准的原始预测指标，两组一起看。
+    scores_raw = None
+    if cfg.model.forecast_reference_days:
+        import copy
+        raw_cfg = copy.deepcopy(cfg)
+        raw_cfg.model.forecast_reference_days = 0
+        stage("生成未校准的对照预测")
+        raw_draws = forecasting.forecast_draws(mmm, training, panel, raw_cfg, seed=7)
+        raw_daily, _, _, scores_raw = forecasting.summarize(raw_draws, actual, dates, panel.units, naive)
+        raw_daily.to_csv(folder / "daily_raw.csv", index=False)
+        del raw_draws
     for name, df in [("daily", daily), ("unit_daily", unit_daily), ("monthly", monthly),
                      ("coverage", coverage.iloc[n:])]:
         df.to_csv(folder / f"{name}.csv", index=False)
@@ -298,13 +310,14 @@ def worker(a):
     from promo.analysis.backtest import rhat_max
     rh = rhat_max(mmm)
     write_json(folder / "complete.json", {"cutoff": a.worker_cutoff, "test_end": a.worker_end,
-                                          "train_days": n, "units": panel.units, "metrics": scores,
+                                          "train_days": n, "units": panel.units, "metrics": scores, "metrics_raw": scores_raw,
                                           "rhat_max": rh if np.isfinite(rh) else None, "quick": a.quick,
                                           "completed_at": now()})
     stage("本次拟合与预测完成")
 
 
 def collect(root):
+    """把四折的结果拼成两套口径：固定回测（首折预测 1–9 月）和滚动回测（每折预测其后两个月），并与上一版对比。"""
     import shutil
     import pandas as pd
     from promo.simulate.forecasting import metrics
@@ -376,6 +389,7 @@ def compare_rolling_folds(root, daily, unit_daily):
 
 
 def gpu_status():
+    """nvidia-smi 的 GPU 利用率和显存；取不到时返回 unavailable。"""
     try:
         return subprocess.check_output(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
                                         "--format=csv,noheader,nounits"], text=True, timeout=5).strip()
@@ -384,6 +398,7 @@ def gpu_status():
 
 
 def status(root):
+    """读取进度文件，补上心跳年龄，并判断进程是否仍在本机存活。"""
     p = Path(root) / "progress.json"
     if not p.exists():
         return {"state": "not_started", "out": str(root)}
@@ -403,6 +418,7 @@ def status(root):
 
 
 def supervisor(a):
+    """调度进程：加锁、记录输入和代码指纹，然后按顺序为每个切点启动一个 worker 并持续写进度；全部完成后汇总并出报告。"""
     import fcntl
     root = a.out
     root.mkdir(parents=True, exist_ok=True)
@@ -480,6 +496,7 @@ def supervisor(a):
 
 
 def main():
+    """命令行入口。run 启动整个队列；worker 由调度进程调用；status / watch 查看进度；check / check-sampling 做启动前检查。"""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("action", choices=["run", "worker", "status", "watch", "path", "check", "check-sampling"],
                     nargs="?", default="run")

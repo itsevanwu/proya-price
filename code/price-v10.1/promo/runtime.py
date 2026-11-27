@@ -12,6 +12,7 @@ import time
 
 @dataclass
 class RuntimeConfig:
+    """运行资源：设备、精度、线程数和各类批量大小。只影响速度和内存，不影响模型设定。"""
     device: str = "auto"
     precision: str = "float64"
     cpu_threads: int = 8
@@ -26,6 +27,7 @@ class RuntimeConfig:
 
 
 def add_arguments(ap):
+    """把运行资源参数加到命令行解析器上。"""
     r = RuntimeConfig()
     ap.add_argument("--device", choices=["auto", "cuda", "cpu"], default=r.device)
     ap.add_argument("--precision", choices=["float32", "float64"], default=r.precision)
@@ -37,6 +39,7 @@ def add_arguments(ap):
 
 
 def options(args) -> RuntimeConfig:
+    """命令行参数 → RuntimeConfig，并做取值校验。"""
     r = RuntimeConfig(**{k: getattr(args, k) for k in asdict(RuntimeConfig()) if k != "fast_cf"})
     r.fast_cf = not args.no_fast_cf
     for name in ("cpu_threads", "chain_batch", "draw_batch", "analysis_batch", "reconstruction_batch", "host_array_mib"):
@@ -48,6 +51,7 @@ def options(args) -> RuntimeConfig:
 
 
 def bootstrap(argv=None) -> RuntimeConfig:
+    """在导入数值库之前解析运行参数并设置环境变量（线程数、后端、显存策略必须在导入前生效）。"""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     add_arguments(ap)
     args, _ = ap.parse_known_args(sys.argv[1:] if argv is None else argv)
@@ -57,6 +61,7 @@ def bootstrap(argv=None) -> RuntimeConfig:
 
 
 def configure_environment(r):
+    """设置线程上限、Meridian 后端、JAX 精度与显存预分配、编译缓存位置等环境变量。"""
     # 固定线程上限，避免 BLAS、TF 与 8 vCPU 的宿主配额相互抢占。
     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "TF_NUM_INTRAOP_THREADS"):
         os.environ[key] = str(r.cpu_threads)
@@ -81,6 +86,7 @@ def configure_environment(r):
 
 
 def get_runtime(cfg) -> RuntimeConfig:
+    """取设定里的运行资源；旧存档没有这个字段时补默认值。"""
     # 兼容旧 config.pkl。
     if not hasattr(cfg, "runtime"):
         cfg.runtime = RuntimeConfig()
@@ -88,6 +94,7 @@ def get_runtime(cfg) -> RuntimeConfig:
 
 
 def initialize(cfg, args=None) -> dict:
+    """确认运行设备和精度已按设定生效，返回写进 performance.json 的环境信息；要求 CUDA 却没有时报错。"""
     if args is not None:
         cfg.runtime = options(args)
     r = get_runtime(cfg)
@@ -115,6 +122,7 @@ def initialize(cfg, args=None) -> dict:
 
 
 def chain_batches(total: int, size: int):
+    """把链数按每批上限拆开：4 条链每批 2 条 → [2, 2]；一批能跑完时返回整数。"""
     if total < 1 or size < 1:
         raise ValueError("采样链数与每批链数必须为正整数")
     batches = [min(size, total - i) for i in range(0, total, size)]
@@ -130,16 +138,20 @@ def release_fold():
 
 
 class Timings:
+    """分阶段计时，连同内存峰值写进 performance.json。"""
     def __init__(self):
+        """开始计时。"""
         self.start = self.last = time.perf_counter()
         self.stages = {}
 
     def mark(self, name):
+        """记录从上一个记号到现在的耗时。"""
         now = time.perf_counter()
         self.stages[name] = round(now - self.last, 3)
         self.last = now
 
     def save(self, path, runtime_info):
+        """写出各阶段耗时、总耗时和主机内存峰值。"""
         import resource
         Path(path).write_text(json.dumps({"runtime": runtime_info, "stages_seconds": self.stages,
                                          "peak_host_rss_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),

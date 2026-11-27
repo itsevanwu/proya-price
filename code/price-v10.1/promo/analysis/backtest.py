@@ -52,12 +52,14 @@ def predictive_draws(mmm, P, cfg: Config, seed: int = 0) -> np.ndarray:
 
 
 def _mape(a, p):
+    """平均绝对百分比误差，只在实际值大于 0 的日子上计算。"""
     a, p = np.asarray(a, float), np.asarray(p, float)
     ok = a > 0
     return float(np.mean(np.abs(a[ok] - p[ok]) / a[ok]))
 
 
 def _r2(a, p):
+    """决定系数：1 − 残差平方和 ÷ 总平方和。"""
     a, p = np.asarray(a, float), np.asarray(p, float)
     return float(1 - ((a - p) ** 2).sum() / ((a - a.mean()) ** 2).sum())
 
@@ -115,6 +117,7 @@ def evaluate(draws: np.ndarray, P, test: np.ndarray, naive: np.ndarray) -> dict:
 
 
 def window_end(cutoff, horizon_days=61, horizon_months=None):
+    """测试期的最后一天。按天数：切点 + horizon_days；按自然月：切点必须是月末，往后数整月。"""
     cut = pd.Timestamp(cutoff)
     if horizon_months is not None:
         if horizon_months < 1 or not cut.is_month_end:
@@ -137,6 +140,10 @@ def rhat_max(mmm):
 
 def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: bool,
              horizon_months=None) -> dict:
+    """跑一折回测：数据截到测试期末 → 留出测试期销量 → 拟合 → 生成预测分布 → 评分。
+
+    注意这一版回测的特征（常态价基准、单品分层）是用含测试期的数据算的；
+    严格只用训练期信息的版本见 formal_run（配合 simulate.forecasting）。"""
     from promo.model import fit as model
     cfg = copy.deepcopy(cfg0)
     cut = pd.Timestamp(cutoff)
@@ -160,6 +167,7 @@ def run_fold(tables: dict, cfg0: Config, cutoff: str, horizon_days: int, quick: 
 
 
 def main(argv=None):
+    """命令行入口：逐个切点回测，每折结束就写一次结果，中途中断也有输出。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
     ap.add_argument("--data-dir", help=f"汇总默认 {AGG_DATA_DIR}，明细默认 input/data_raw")
@@ -172,7 +180,7 @@ def main(argv=None):
     horizon.add_argument("--horizon-days", type=int, default=61)
     horizon.add_argument("--horizon-months", type=int, help="按自然月回测；cutoffs 必须为月末")
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--spec", choices=["v10", "v9", "v8", "v7"], default="v10", help="v10 默认；v9 / v8 / v7 为旧设定（对比用）")
+    ap.add_argument("--spec", choices=["v11", "v10", "v9", "v8", "v7"], default="v11", help="v11 默认；v10 及更早为旧设定（对比用）")
     ap.add_argument("--media-scale", choices=["units", "spend", "none"], help="广告花费按单元规模换算：units（默认）/ spend / none（v9）")
     ap.add_argument("--sigma", choices=["geo", "shared"], help="残差标准差：shared = 各单元共用（默认）；geo = 每个单元一个（对照用）")
     ap.add_argument("--ad-mode", choices=["media", "control", "none"], help="广告进模型的方式，默认 media")

@@ -8,7 +8,7 @@ import pandas as pd
 
 from promo.model import features
 from promo.data import preprocess
-from promo.model.posterior import allocate_draws, batches
+from promo.model.posterior import allocate_draws, batches, day_shock, shock_paths, split_noise
 
 
 def linear_trend(mu, locations, future_days, half_life=None):
@@ -26,6 +26,8 @@ def linear_trend(mu, locations, future_days, half_life=None):
 
 
 def frozen_mapping(training, attributes):
+    """冻结训练期的“单品 → 建模单元”映射。预测期新出现的单品按系列并入已有长尾单元；
+    对不上的单独列出，它们的销量不参与评分（见 coverage）。"""
     mapping = training.sku_map.copy()
     new = attributes[~attributes.sku.isin(mapping.sku)].copy()
     tails = mapping[mapping.tier.eq("tail")]
@@ -41,6 +43,8 @@ def frozen_mapping(training, attributes):
 
 
 def build_prediction_panel(tables, training, cfg, end):
+    """构造预测面板：日期延到 end，训练期部分原样沿用，预测期用已知的排期、力度和广告。
+    同时返回预测期未入模销量和对不上的新单品，用来说明评分覆盖了多少销量。"""
     future_cfg = copy.deepcopy(cfg)
     future_cfg.scope.end = str(pd.Timestamp(end).date())
     pre = preprocess.build(tables, future_cfg)
@@ -54,6 +58,7 @@ def build_prediction_panel(tables, training, cfg, end):
 
 
 def _scaled_inputs(mmm, training, panel):
+    """用训练期拟合好的变换，把预测面板的控制变量、优惠变量、广告换到模型内部尺度。"""
     from meridian import backend
     dtype = backend.np_float_dtype
     treatment, names = panel.treatments()
@@ -96,6 +101,7 @@ def latent_outcome(mmm, subset, training, panel):
 
 
 def verify_prediction(mmm, training, cfg):
+    """自检：用本模块的公式在训练期重算期望，与官方 Analyzer 的结果逐值比对，不一致就报错。"""
     from promo.model.posterior import expected
     ix, subset, analyzer = next(batches(mmm, cfg))
     subset = subset.isel(draw=slice(0, 2))
@@ -110,6 +116,7 @@ def verify_prediction(mmm, training, cfg):
 
 
 def forecast_draws(mmm, training, panel, cfg, seed=7):
+    """预测期件数的预测分布 (S,G,预测天数)：潜在期望（可做相似日校准）+ 共同日度冲击 + 单元自身噪声。"""
     from meridian import backend
     if not panel.dates[:len(training.dates)].equals(training.dates):
         raise ValueError("预测日期必须以训练日期为前缀")
@@ -126,11 +133,26 @@ def forecast_draws(mmm, training, panel, cfg, seed=7):
         if cfg.model.kpi_transform != "log":
             raise ValueError("相似日校准仅用于对数销量")
         reference = historical_reference(training, panel, cfg.model.forecast_reference_days)
+    # 各单元共同的日度冲击：用训练期残差估计，预测期按同样的幅度和相关性生成
+    shock_sd = shock_rho = 0.0
+    if getattr(cfg.model, "common_day_shock", False) and cfg.model.kpi_transform == "log":
+        fitted_mean, k = 0.0, 0
+        for ix, subset, _ in batches(mmm, cfg):
+            if ix.start % D:
+                continue  # 每条链只取第一批样本
+            latent = latent_outcome(mmm, subset, training, training)
+            fitted_mean, k = fitted_mean + latent.sum(axis=0, dtype=np.float64), k + len(latent)
+        noise = float(np.asarray(post["sigma"]).mean() * scale * pop.mean())
+        shock_sd, shock_rho = day_shock(np.log1p(training.money["units"]) - fitted_mean / k, noise)
+    shock_rngs = [np.random.default_rng(np.random.SeedSequence([seed, 10_000 + c])) for c in range(C)]
     for ix, subset, _ in batches(mmm, cfg):
         latent = latent_outcome(mmm, subset, training, panel)
         mean = reference.apply(latent, n) if reference else latent[:, :, n:]
         sigma = np.asarray(subset["sigma"]).reshape(len(mean), -1)
         sd = sigma[:, :, None] * scale * pop[None, :, None]
+        if shock_sd > 0:
+            sd = split_noise(sd, shock_sd)
+            mean = mean + shock_paths(shock_rngs[ix.start // D], len(mean), mean.shape[-1], shock_sd, shock_rho)[:, None, :]
         y = mean + sd * rngs[ix.start // D].standard_normal(mean.shape)
         if cfg.model.kpi_transform == "log":
             with np.errstate(over="raise", invalid="raise"):
@@ -167,6 +189,7 @@ def summarize(draws, actual, dates, units, naive):
 
 
 def metrics(daily, unit_daily):
+    """由每日合计和单元×日两张表算回测指标：MAPE、WAPE、偏差、R²、80% 区间覆盖率，以及朴素预测的对照。"""
     d = daily
     ok = d.actual.gt(0)
     actual_total = float(d.actual.sum())

@@ -39,12 +39,39 @@ def feature_coverage_by_year(P) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def yearly_inconsistency(coverage: pd.DataFrame, ratio: float = 1.5, gap: float = 0.10, min_days: int = 90):
+    """找出各年覆盖天数占比相差过大的变量，返回 [(变量名, "2024 12%、2025 17%、2026 48%"), ...]。
+
+    判据：最高年份的占比超过最低年份的 ratio 倍，且相差超过 gap。不足 min_days 天的年份不参与比较；
+    按日期命名的爆发日变量（pk_）、星期和季节项天生各年不同或恒定，不检查。
+    真实数据上的例子：平台节点只整理了 2026 年，ev_other 的覆盖从 12% 跳到 48%。
+    """
+    out = []
+    c = coverage[(coverage["days"] >= min_days) & coverage["group"].isin(["treatment", "control"])]
+    c = c[~c["feature"].str.startswith(("pk_", "dow", "season_"))]
+    for name, d in c.groupby("feature", sort=False):
+        if len(d) < 2:
+            continue
+        share = (d["nonzero_days"] / d["days"]).to_numpy()
+        if share.max() - share.min() > gap and share.max() > ratio * max(share.min(), 1e-9):
+            out.append((name, "、".join(f"{int(y)} 年 {s:.0%}" for y, s in zip(d["year"], share))))
+    return out
+
+
+def blocked(checks: pd.DataFrame) -> list[str]:
+    """数据检查里标为“阻断”的项目名。主流程据此决定是否继续建模。"""
+    return checks.loc[checks["status"].eq("阻断"), "item"].astype(str).tolist()
+
+
 def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
+    """数据检查。返回若干张表：data_checks（每行一项：数值、状态、说明）、各年特征覆盖、按月退款率、
+    券名汇总、未匹配的广告名称等。状态为“阻断”的项会让主流程停下来。"""
     log = pre["log"]
     rows = []
 
-    def add(item, value, ok, note=""):
-        rows.append(dict(item=item, value=value, status="OK" if ok else "注意", note=note))
+    def add(item, value, ok, note="", block=False):
+        """记一项检查。status 三档：OK；注意 = 需要人看一眼；阻断 = 不修就不应该建模（block=True 且未通过）。"""
+        rows.append(dict(item=item, value=value, status="OK" if ok else ("阻断" if block else "注意"), note=note))
 
     agg = pre.get("agg")
     if agg is not None:  # MaxCompute 汇总模式：分布类信息来自 SQL 的小表
@@ -181,13 +208,26 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
             "不足的日子用 平均值 − 常见差距 近似；占比低时考虑合并长尾单元")
     add("传导系数（峰值降 1 个点 → 平均实收降多少个点）", log.get("pass_through_peak_to_mean"), True,
         "用于方案模拟时换算平均实收；明显小于 1 说明很多人没用满玩法券")
+    if cfg.feature.pass_through_by_unit and log.get("pass_through_unit_range"):
+        lo, hi = log["pass_through_unit_range"]
+        add("传导系数（各单元范围）", f"{lo} ~ {hi}", True, "按单元估计，样本少的单元向全店系数收缩")
+    scale_note = {"log_normal": "相对常态成交价的对数降幅，系数即价格弹性", "rsp_points": "以零售价为分母的点数差"}
+    add("力度度量口径", log.get("depth_scale", cfg.feature.depth_scale), True, scale_note.get(cfg.feature.depth_scale, ""))
+    floored = int(log.get("depth_floored_unit_days", 0))
+    add("价格比低于下限被截断的单元×日", floored, floored / max(P.money["units"].size, 1) < 0.01,
+        f"下限 {cfg.feature.depth_ratio_floor}；多来自件数不足时“平均值 − 常见差距”的近似，占比高时检查零售价和峰值样本")
 
     # 广告
     tot = log.get("ad_spend_total", 0)
     um = log.get("ad_spend_unmatched", 0)
-    add("expense 花费未匹配到单品（元）", um, um / max(tot, 1) < 0.05,
-        f"占比 {um / max(tot, 1):.1%}；明细见 expense_unmatched.csv（如「套装」类组合名）")
     fc = cfg.feature
+    matched_share = 1 - um / max(tot, 1)
+    add("expense 花费未匹配到单品（元）", um, matched_share >= max(fc.expense_min_match_share, 0.95),
+        f"占比 {um / max(tot, 1):.1%}；明细见 expense_unmatched.csv。在 feature.expense_name_map 里补映射",
+        block=matched_share < fc.expense_min_match_share)
+    if log.get("ad_spend_by_match"):
+        add("expense 花费按匹配方式（万元）", str({k: round(v / 1e4) for k, v in log["ad_spend_by_match"].items()}), True,
+            "单品名 = 直接对上；映射表 = feature.expense_name_map；系列套装 = 套装名按系列内各单品成交额分摊")
     if fc.ad_mode == "media":
         add("广告媒体变量", "、".join(P.media_names), len(P.media_names) > 0,
             "所有渠道合成一个" if fc.merge_ad_channels else "按渠道分开")
@@ -197,6 +237,12 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     ev = [c for c in P.control_names if c == "event" or c.startswith("ev_")]
     add("大促虚拟变量", "、".join(ev) or "无", True,
         f"拆法 {cfg.feature.event_split}；提前量 {cfg.feature.event_lead_days or '无'}")
+    if log.get("platform_nodes_as_events"):
+        add("平台节点并入大促变量", log["platform_nodes_as_events"], True)
+    feature_cov = feature_coverage_by_year(P)
+    for name, detail in yearly_inconsistency(feature_cov):
+        add(f"变量各年覆盖不一致：{name}", detail, False,
+            "同一个变量在不同年份的覆盖天数占比相差过大，模型在一个年份学到的系数未必适用于另一个年份；核对源表各年的整理口径")
     if log.get("peak_days"):
         add("平台爆发日变量", f"{len(log['peak_days'])} 天", True, "、".join(log["peak_days"]))
     if cfg.feature.event_split != "node":
@@ -277,7 +323,7 @@ def run(tables: dict, pre: dict, P, cfg: Config) -> dict[str, pd.DataFrame]:
     else:
         coupons = pd.DataFrame(columns=["coupon", "count", "sum"])
     ex = pd.DataFrame(log.get("num_vs_items_examples", []))
-    return dict(data_checks=checks, feature_coverage_by_year=feature_coverage_by_year(P),
+    return dict(data_checks=checks, feature_coverage_by_year=feature_cov,
                 refund_rate_by_month=mm.reset_index(), coupon_names=coupons,
                 expense_unmatched=pre.get("expense_unmatched", pd.DataFrame()), live_goods_map=pre["goods_map"],
                 num_vs_items=ex, **source_checks)

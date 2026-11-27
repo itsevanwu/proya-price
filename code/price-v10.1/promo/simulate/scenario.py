@@ -28,9 +28,11 @@ import numpy as np
 import pandas as pd
 
 from promo.analysis.counterfactual import CF, summarize
+from promo.model import depth
 
 
 def plan_mask(cf: CF, scope: str, start, end) -> np.ndarray:
+    """方案覆盖哪些单元×日：scope 为 ALL 或系列 / 单品关键词，时间取 [start, end]。"""
     P = cf.P
     tm = (P.dates >= pd.Timestamp(start)) & (P.dates <= pd.Timestamp(end))
     if str(scope).strip().upper() in ("ALL", "", "NAN"):
@@ -45,6 +47,7 @@ def plan_mask(cf: CF, scope: str, start, end) -> np.ndarray:
 
 
 def _num(p, k):
+    """取方案表里的数值字段；缺失或写法不对时返回 NaN。"""
     v = p.get(k, np.nan)
     try:
         v = float(v)
@@ -58,8 +61,9 @@ def plan_x(cf: CF, mask: np.ndarray, p) -> dict:
     P = cf.P
     std, peak, gr = _num(p, "std_price_ratio"), _num(p, "peak_price_ratio"), _num(p, "gift_ratio")
     if np.isfinite(std) and np.isfinite(peak):
-        xp = P.base["price_ratio"] - std                       # 规范到手价相对常态日峰值的降幅
-        xo = (std - peak) - P.base["order_rate"]               # 玩法券叠加深度相对常态日的增量
+        # 业务口径（到手价 / 零售价）→ 模型口径（相对各单元常态基准的超额力度）
+        fc = cf.cfg.feature
+        xp, xo = depth.plan_to_x(std, peak, P.base, fc.depth_scale, fc.depth_ratio_floor)
         xg = (gr - P.base["gift_rate"]) if np.isfinite(gr) else np.zeros_like(xp)
     else:
         xp, xo, xg = (np.full(mask.shape, np.nan_to_num(_num(p, k))) for k in ("x_price", "x_order", "x_gift"))
@@ -69,8 +73,8 @@ def plan_x(cf: CF, mask: np.ndarray, p) -> dict:
 def _implied(cf: CF, mask: np.ndarray, plan: dict) -> dict:
     """模型口径 → 业务口径（窗口内覆盖单元的平均），便于对照。"""
     P = cf.P
-    std = P.base["price_ratio"] - plan["x_price"]
-    peak = std - (P.base["order_rate"] + plan["x_order"])
+    fc = cf.cfg.feature
+    std, peak = depth.x_to_plan(plan["x_price"], plan["x_order"], P.base, fc.depth_scale, fc.depth_ratio_floor)
     return dict(implied_std_price_ratio=float(std[mask].mean()), implied_peak_price_ratio=float(peak[mask].mean()),
                 avg_x_price=float(plan["x_price"][mask].mean()), avg_x_order=float(plan["x_order"][mask].mean()),
                 avg_x_gift=float(plan["x_gift"][mask].mean()))
@@ -95,6 +99,7 @@ def extrapolation(cf: CF, mask: np.ndarray, plan: dict) -> list[dict]:
 
 
 def run_plans(cf: CF, plans: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """逐个模拟方案，返回（结果表, 外推警告表）。结果含增量件数、增量利润的均值与区间、盈利概率和利润分项。"""
     rows, warns = [], []
     for _, p in plans.iterrows():
         mask = plan_mask(cf, p["scope"], p["start"], p["end"])
@@ -176,6 +181,7 @@ def _load_cfg(out):
 
 
 def main(argv=None):
+    """命令行入口：读已有结果目录里的模型和设定，评估方案表，补算力度响应曲线并重出报告。不重新建模。"""
     import argparse
     import os
     import pickle

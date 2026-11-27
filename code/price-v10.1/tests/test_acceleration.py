@@ -136,6 +136,7 @@ class MeridianAccelerationTests(unittest.TestCase):
                                kpi_transformer=SimpleNamespace(population_scaled_stdev=2.))
         cfg = copy.deepcopy(self.cfg)
         cfg.model.kpi_transform = "level"
+        cfg.model.common_day_shock = False  # 这里只检验单元自身噪声的尺度；共同冲击另有测试
         with patch("promo.model.posterior.batches", return_value=[(slice(0, 2), post, None)]), \
              patch("promo.model.posterior.expected", return_value=np.zeros((2, 3, 2))):
             actual = predictive_draws(fake, cfg, seed=5)

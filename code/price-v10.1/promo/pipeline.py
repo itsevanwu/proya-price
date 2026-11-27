@@ -30,17 +30,22 @@ from promo.model import features
 from promo.data import io_loaders
 from promo.data import preprocess
 from promo.config import (AGG_DATA_DIR, INPUT_CHECKS_DIR, LEGACY_AGG_DATA_DIR, MODEL_RESULT_DIR,
-                     PREVIOUS_AGG_DATA_DIR, Config, apply_spec, spec_summary)
+                     PREVIOUS_AGG_DATA_DIR, Config, VARIANTS, apply_spec, apply_variant, spec_summary)
 
 TRAIN_START = "2024-01-01"
 TRAIN_END = "2025-12-31"
 
 
 def _save(out: Path, name: str, df: pd.DataFrame):
+    """把一张结果表存成带 BOM 的 UTF-8 CSV（Excel 直接打开不乱码）。"""
     df.to_csv(out / f"{name}.csv", index=False, encoding="utf-8-sig")
 
 
 def main(argv=None):
+    """主流程：读数据 → 预处理 → 特征 → 数据检查 →（面板回归对照）→ 建模 → 诊断 →
+    逐活动反事实 → 力度响应曲线 → 方案模拟 → 报告。
+
+    --checks-only 只做到数据检查；数据检查有“阻断”项时默认不建模。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", choices=["synth", "csv", "excel", "sql", "agg"], default="csv")
     ap.add_argument("--data-dir", help=f"汇总默认 {AGG_DATA_DIR}，明细默认 input/data_raw")
@@ -56,7 +61,12 @@ def main(argv=None):
     ap.add_argument("--skip-curves", action="store_true", help="不算力度响应曲线（每个单元 7 次反事实，单元多、样本多时较慢）")
     ap.add_argument("--media-share", type=float, help="广告总贡献占比先验均值，默认 0.10")
     ap.add_argument("--media-share-sd", type=float, help="广告总贡献占比先验标准差，默认 0.02")
-    ap.add_argument("--spec", choices=["v10", "v9", "v8", "v7"], default="v10", help="v10 默认；v9 / v8 / v7 为旧设定（对比用）")
+    ap.add_argument("--spec", choices=["v11", "v10", "v9", "v8", "v7"], default="v11",
+                    help="v11 默认；v10 及更早为旧设定，用于复现历史结果")
+    ap.add_argument("--variant", choices=list(VARIANTS), help="正式回测的对比方案（combined = v11 默认设定）")
+    ap.add_argument("--depth-scale", choices=["log_normal", "rsp_points"],
+                    help="力度口径：log_normal = 相对常态价的对数降幅（默认）；rsp_points = 以零售价为分母的点数（v10）")
+    ap.add_argument("--ignore-blocks", action="store_true", help="数据检查有“阻断”项时仍继续建模（默认停止）")
     ap.add_argument("--media-scale", choices=["units", "spend", "none"], help="广告花费按单元规模换算：units（默认）/ spend / none（v9）")
     ap.add_argument("--sigma", choices=["geo", "shared"], help="残差标准差：shared = 各单元共用（默认）；geo = 每个单元一个（对照用）")
     ap.add_argument("--ad-mode", choices=["media", "control", "none"], help="广告进模型的方式，默认 media")
@@ -71,6 +81,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     cfg = apply_spec(Config(), a.spec, a.ad_mode)
+    if a.variant:
+        apply_variant(cfg, a.variant)
+    if a.depth_scale:
+        cfg.feature.depth_scale = a.depth_scale
     cfg.runtime = runtime.options(a)
     timing = runtime.Timings()
     runtime_info = {} if a.checks_only else runtime.initialize(cfg)
@@ -146,8 +160,10 @@ def main(argv=None):
     ch = pre["sku_day_channel"].merge(P.sku_map[["sku", "unit"]], on="sku")
     _save(out, "units_by_channel_month", ch.assign(month=ch["date"].dt.to_period("M").astype(str))
           .groupby(["month", "unit", "channel"])[["units", "paid"]].sum().reset_index())
-    for k, df in checks.run(tables, pre, P, cfg).items():
+    check_tables = checks.run(tables, pre, P, cfg)
+    for k, df in check_tables.items():
         _save(out, k, df)
+    blocks = checks.blocked(check_tables["data_checks"])
     base = pd.DataFrame({"unit": P.units,
                          "normal_days": P.normal_mask.sum(1),
                          "base_price_ratio_median": np.nanmedian(P.base["price_ratio"], 1),
@@ -156,10 +172,14 @@ def main(argv=None):
                          "x_price_max": P.x["x_price"].max(1), "x_price_p95": np.quantile(P.x["x_price"], .95, axis=1)})
     _save(out, "baseline_summary", base)
     timing.mark("preprocess_features_checks")
+    if blocks:
+        print("数据检查有阻断项：" + "、".join(blocks) + f"。详见 {out / 'data_checks.csv'}")
     if a.checks_only:
         timing.save(out / "performance.json", runtime_info)
         print(f"完成（只做检查）。输出在 {out}")
         return
+    if blocks and not a.ignore_blocks:
+        raise SystemExit("已停止：先处理阻断项，或加 --ignore-blocks 继续。")
 
     # 面板回归对照
     if not a.skip_panel:
