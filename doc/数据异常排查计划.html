@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据异常排查计划 · 珀莱雅淘系</title>
+<style>
+:root{color-scheme:light;--ink:#182c32;--muted:#496168;--rule:#cad6d5;--accent:#14655d}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#fafbf8;font:16px/1.65 system-ui,"Noto Sans CJK SC",sans-serif}
+main{max-width:1060px;margin:auto;padding:38px 30px 60px}h1,h2,h3{line-height:1.35}h1{font-size:2.15rem;margin:0 0 10px}h2{margin:36px 0 12px;font-size:1.4rem;border-top:2px solid var(--accent);padding-top:15px}h3{font-size:1rem;margin:20px 0 5px}p{margin:7px 0}a{color:var(--accent)}li{margin:.35em 0}ul{padding-left:1.4em}
+table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}th{background:#e8eeeb}td:first-child{width:15%;font-weight:650}td:last-child{width:29%}
+code{font-size:.9em;overflow-wrap:anywhere}pre{border-left:3px solid var(--accent);background:#edf2ef;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}pre code{font-size:inherit;overflow-wrap:normal}.meta{color:var(--muted)}.table{overflow-x:auto}
+@media(max-width:720px){main{padding:22px 14px}h1{font-size:1.6rem}.table table{min-width:730px}}
+@media print{body{background:white;font-size:10pt}main{max-width:none;padding:0}h2,h3{break-after:avoid}tr,pre{break-inside:avoid}pre{white-space:pre-wrap}}
+</style>
+</head>
+<body><main>
+<h1>珀莱雅淘系数据异常排查计划</h1>
+<p class="meta">建议执行时间为 2026 年 11 月 28–29 日，北京时间。覆盖 2024-01-01 至 2026-09-30，共 1,004 个支付日。</p>
+<p>周末要交付一张异常清单。每条能回答四个问题：从哪张表、哪一步开始出现，影响多少件或多少钱，有什么订单或排期证据，是否影响下一轮训练或利润测算。</p>
+
+<h2>先固定本次对账口径</h2>
+<ul>
+<li><strong>范围。</strong>订单取淘宝、天猫，按支付日期含首尾两天。当前汇总含货架、自播、李佳琦和二梯队达播；另核对其他或未归类项。面板按大单品及合并后的建模单元组织，保留全店与入模范围之间的差额。</li>
+<li><strong>件数和退款。</strong>订单源为 <code>proya_dataworks_dev.dwd_bly_multi_order_sku_product_s_1126</code>。按子单 <code>oid</code> 去重，完整套组匹配主赠规则，每个主品编码位置计 1 件。状态 5 在原支付日扣回该子单的全部主品位置。ERP 购买份数、部分退款和未付尾款标记用于拆解历史口径差异。两批源订单覆盖变化单独对账。</li>
+<li><strong>价格。</strong>子单的 <code>total_amount</code>、<code>share_amount</code> 分别提供规范价与极限价的金额，按主品零售价权重分摊。SKU 日两阶段分别取有效价格比的线性 P10，样本在扣退款前统计。日均成交价、P10、套组总价各列一栏。缺实付仍计件，退出实付价样本。</li>
+<li><strong>关联与费用。</strong>ERP 明细、主表使用两个 <code>refresh_20261127</code> 快照，由原 ERP 的 <code>ds=20261126</code> 构建。订单按 <code>oid</code> 接明细，主表按店铺和主单号关联。达播按 ERP 商品链接和成交区间匹配，自播子单优先。DBAS 取 <code>ds=20261116</code>，按实际投放日核对。<a href="../code/price-v10.1/data_fetch/config.toml">取数配置</a> · <a href="../code/price-v10.1/data_fetch/mc_sql.py">取数 SQL</a> · <a href="../code/price-v10.1/data_fetch/rebuild_erp_20261127.sql">ERP 快照血缘</a></li>
+</ul>
+
+<h2>周六 11 月 28 日 · 从来源核到模型输入</h2>
+<p>建议 00:30 启动第 1 项。通过后做一次完整导出。第 2–6 项可共用同一批导出并行核查。表中的“专项”需要另写只读 SQL 或分析脚本。</p>
+<div class="table"><table>
+<thead><tr><th>任务</th><th>检查方法和判据</th><th>交付结果</th></tr></thead>
+<tbody>
+<tr><td>1　批次与缺日</td><td>固定代码提交、表名、源表更新时间、ERP 支付月分区、DBAS 快照和规则版本。逐月核齐 33 个月。对 1,004 天补日历，分别标记无源子单、有单无主品、全退款、正常净成交。另查空支付日、无效日期和空订单号，防止被日期过滤直接漏掉。</td><td>批次清单、逐日覆盖表。缺分区或缺源日进入阻断清单。回点 2024-04-03，上一批为 7,513 个子单、9,793 净件。2024 年 1–7 月用同店同支付期的平台台账独立对账。ERP 快照按新订单圈定，100% 命中只能验证关联。</td></tr>
+<tr><td>2　重复子单与跨块重复</td><td>专项。按全期 <code>oid</code> 计算原始行、唯一子单和重复行。核对同号的支付日、商品组合、两个金额、退款状态和佣金。分别比较全期去重、逐月去重后相加、实际导出分块去重后相加。源 SQL 先筛日期再去重，同号跨月或跨拆分日可能被计两次。</td><td>月度重复与字段冲突表。重复且核心字段一致可去重；关键字段冲突或分块造成总数差异须查明。优先查 2026 年 5 月，上次记录了 566,001 个重复子单号。</td></tr>
+<tr><td>3　主赠与购买份数</td><td>按月、完整套组和商品检查唯一、冲突、未匹配的主赠规则。保留组合的编码顺序和重复位置。分开抽查单码多份、同码重复、多主品加赠、仅赠品；核实 SKU 规格和 ERP 购买份数。分别计算受影响子单、主品位置和净件差。</td><td>主赠映射及计件差异榜。复核上一批 735,291 个“ERP 多份、组合未命中”的子单，按净件影响选样；业务确认套组单位后再决定计量方式。</td></tr>
+<tr><td>4　ERP、退款与金额</td><td>按 <code>oid</code> 及 <code>shop_no + tid</code> 查两次连接的漏配、倍增。核对主品分摊权重之和为 1，分摊实付回到子单金额；平台费使用完整同店主单的分母，跨日兄弟子单纳入对账。按支付月、商品、渠道对比状态 5 与 ERP 实退，区分全退、部分退和预售未付尾款。</td><td>逐日核“毛件 − 退款件 = 净件”。逐月核“旧规则净件 + 计件变化 + 预售变化 + 退款变化 = 新规则净件”，两端固定同一批订单。整数件差应为 0，金额按分核对，浮点桥表保留舍入差。重点复核 2025、2026 年 5 月。</td></tr>
+<tr><td>5　价格、成本与利润输入</td><td>按商品×支付日核两阶段有效样本数及 P10，与原订单小样本复算。排查零售价为零、缺实付、实付高于规范金额、低价突变、样本过少和规格切换。分别计量赠品成本缺失置零、主品成本补值、佣金估算、平台费及缺坑位费对利润的影响。</td><td>价格与费用异常榜，附原金额、规格、样本数、分摊值和涉及金额。价格突变先对活动和组合；缺成本与有凭证的零成本分列。</td></tr>
+<tr><td>6　渠道、排期与广告</td><td>独立重算自播 <code>sub_order</code> 命中、ERP 链接落入达人区间、多个达人同窗和兜底货架。核成交区间首末日及多段之间的空档。核店铺活动的商品覆盖、重叠、预热与开卖日期。对 DBAS 逐月拆成未匹配单元、普通广告、达播日花费和非达播日的达人花费。</td><td>渠道净件合计回到全店，DBAS 金额逐层对平。优先拆上一批 84.7% 自播子单命中率的分母，以及 41.4% 未匹配单元的花费。按套装、商品别名、无销量单元列出贡献。</td></tr>
+</tbody></table></div>
+
+<h2>周日 11 月 29 日 · 找业务异常，形成复核清单</h2>
+<p>建议 08:00 读取周六成功批次。逐日先看全店，再展开到渠道、大单品、十码和套组。把相邻异常日合成区间，同时保留每天的数值。</p>
+<ul>
+<li><strong>销量与退款尖峰。</strong>并看毛件、退款件、净件、去重子单、每单主品位置、实付、订单集中度。普通日可取前 8 个同星期几的非活动日，用中位数作对照。首轮建议将绝对偏差超过 3 × 1.4826 × MAD（绝对偏差的中位数）的点列为候选；大促、达人场次用同阶段、同渠道作对照。样本少或 MAD 为零时按绝对件数／金额变化排序。每组先取影响前 20 的区间供复核，此数仅用于控制首轮工作量。</li>
+<li><strong>面板覆盖。</strong>按年、渠道和建模单元看进模净件、未入模净件、非有限值、连续零值、价格常态日及广告／赠品特征非零天数。对销量高、特征长期为零的单元追回源表。全期与仅到 2025-12-31 的训练期各跑一份检查，另列 2026 年新增商品和训练期未见的促销力度。</li>
+<li><strong>逐条定性。</strong>每条记录支付区间、商品、渠道、指标、实际值、对照值、差异件数或金额、分母、源表与小样本定位、下一步。标签用“确定的数据错误”“有业务证据的波动”“待业务核对”。源缺日、重复计量、对账不平或必需特征出现非有限值，阻断受影响批次进入训练；高销量或高退款率只触发复核。</li>
+</ul>
+<p>汇总优先级按受影响净件和金额分别排序。周一应能直接看到需要修源表的日期、需要改取数规则的字段，以及要请商品、直播或投放团队确认的具体样例。</p>
+
+<h2>现有命令与定时任务边界</h2>
+<p>下面的命令可完成全量导出和两套基础检查，运行环境需要 Python 3.12、项目依赖和已配置的 ODPS 环境变量。每次新排查使用独立目录。专项去重、原单分摊复算、异常区间排名与业务定性另行执行。</p>
+<pre><code>set -eu
+cd /home/wuxuefeng/Desktop/proya/price/code/price-v10.1
+mkdir -p result
+audit=$(mktemp -d "$PWD/result/audit_$(date +%Y%m%d)_XXXXXX")
+git rev-parse HEAD &gt; "$audit/commit.txt"
+cp data_fetch/config.toml "$audit/config.toml"
+python -m data_fetch --config "$audit/config.toml" --out "$audit/agg" \
+  &gt; "$audit/export.log" 2&gt;&amp;1
+python -m model.run_pipeline --source agg --checks-only --data-dir "$audit/agg" \
+  --start 2024-01-01 --end 2026-09-30 --work-dir "$audit/runtime" \
+  --out "$audit/checks_full" &gt; "$audit/full.log" 2&gt;&amp;1
+python -m model.run_pipeline --source agg --checks-only --data-dir "$audit/agg" \
+  --start 2024-01-01 --end 2025-12-31 --work-dir "$audit/runtime" \
+  --out "$audit/checks_train" &gt; "$audit/train.log" 2&gt;&amp;1</code></pre>
+<p>用导出目录中的 <code>manifest.json</code> 核对实际日期、渠道、结果集和行数。基础检查先读 <code>data_checks.csv</code>、<code>order_source_by_day.csv</code>、<code>expense_unmatched.csv</code> 和 <code>feature_coverage_by_year.csv</code>。退出码为零代表命令执行完成，仍需读取检查内容判断业务异常。上游失败时保留批次日志，下游等待该批成功，重试沿用原批次目录。</p>
+<p class="meta">历史线索来自 11 月 27 日保留的检查输出，可作为重拉后的对照。上批全期为 45,522,526 个去重子单、84,286,943 主品毛件、31,010,322 退款件、53,276,621 净件。源快照或规则改变时须解释差异。<a href="../code/price-v10.1/input/out_checks_1126/data_checks.csv">上批数据检查</a> · <a href="../code/price-v10.1/input/out_checks_1126/order_refresh_comparison.csv">订单换批对账</a> · <a href="../code/price-v10.1/input/out_checks_1126/order_source_duplicates_2026.csv">2026 年重复子单</a></p>
+</main></body></html>
