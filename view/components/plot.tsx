@@ -21,13 +21,14 @@ type PlotProps = {
   highlight?: number;
   showPoints?: boolean;
   annotation?: { index: number; label: string };
+  markers?: { x: number; value: number; label: string; series: "primary" | "secondary" }[];
 };
 
 const axes = { left: 44, top: 21, right: 12, bottom: 29 };
 const teal = "#087d78";
 const navy = "#244c62";
 
-export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLabel, highlight, showPoints, annotation }: PlotProps) {
+export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLabel, highlight, showPoints, annotation, markers }: PlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -59,6 +60,7 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
 
     const values = points.flatMap((point) => [point.primary, point.secondary, point.low, point.high])
       .filter((value): value is number => value !== undefined);
+    for (const marker of markers ?? []) values.push(marker.value);
     const min = Math.min(0, ...values);
     const max = Math.max(0, ...values);
     const estimate = (max - min) / 4 || 1;
@@ -67,7 +69,7 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
     const yMin = Math.floor(min / step) * step;
     const yMax = Math.max(step, Math.ceil(max / step) * step);
     const chartBottom = height - axes.bottom;
-    const x = (point: PlotPoint) => axes.left + plotWidth * (point.x - start) / (end - start || 1);
+    const x = (point: { x: number }) => axes.left + plotWidth * (point.x - start) / (end - start || 1);
     const y = (value: number) => chartBottom - (chartBottom - axes.top) * (value - yMin) / (yMax - yMin);
 
     ctx.font = '11px system-ui, "Noto Sans CJK SC", sans-serif';
@@ -112,7 +114,8 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.stroke();
       ctx.setLineDash([]);
     };
-    if (axisFormat === "money" && points[0].low === undefined) {
+    const primaryColor = axisFormat === "money" && !secondaryLabel ? teal : navy;
+    if (axisFormat === "money" && !secondaryLabel && points[0].low === undefined) {
       const fill = ctx.createLinearGradient(0, axes.top, 0, chartBottom);
       fill.addColorStop(0, "#d2eae4");
       fill.addColorStop(1, "#f8fbfa");
@@ -125,13 +128,13 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.fill();
     }
     if (secondaryLabel) drawLine("secondary", teal, true);
-    drawLine("primary", axisFormat === "money" ? teal : navy);
+    drawLine("primary", primaryColor);
 
     for (const point of points) {
       if (!showPoints && !point.flagged) continue;
       ctx.beginPath();
       ctx.arc(x(point), y(point.primary), 3.5, 0, 2 * Math.PI);
-      ctx.fillStyle = point.flagged ? "#fff" : axisFormat === "money" ? teal : navy;
+      ctx.fillStyle = point.flagged ? "#fff" : primaryColor;
       ctx.fill();
       if (point.flagged) {
         ctx.strokeStyle = "#a16827";
@@ -158,6 +161,20 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.fillText(annotation.label, center, 9);
     }
 
+    for (const marker of markers ?? []) {
+      const cx = x(marker);
+      const cy = y(marker.value);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.5, 0, 2 * Math.PI);
+      ctx.fillStyle = marker.series === "primary" ? primaryColor : teal;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.fillText(marker.label, cx, cy - 12);
+    }
+
     if (selectedPoint) {
       const center = x(selectedPoint);
       ctx.beginPath();
@@ -167,13 +184,13 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(center, y(selectedPoint.primary), 4.5, 0, 2 * Math.PI);
-      ctx.fillStyle = selectedPoint.flagged ? "#fff" : axisFormat === "money" ? teal : navy;
+      ctx.fillStyle = selectedPoint.flagged ? "#fff" : primaryColor;
       ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = selectedPoint.flagged ? "#a16827" : "#fff";
       ctx.stroke();
     }
-  }, [annotation, axisFormat, end, plotWidth, points, secondaryLabel, selectedPoint, showPoints, size, start]);
+  }, [annotation, axisFormat, end, markers, plotWidth, points, secondaryLabel, selectedPoint, showPoints, size, start]);
 
   const format = (value: number) => axisFormat === "money"
     ? `${(value / 10_000).toFixed(1)} 万元`

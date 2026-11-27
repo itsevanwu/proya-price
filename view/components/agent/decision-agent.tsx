@@ -45,10 +45,13 @@ export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
   const { skus, plays, imported } = useMarginData();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<MarginDraft>();
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const suggestions = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const latest = useRef<HTMLElement>(null);
   const last = turns.at(-1);
   const busy = last?.reply.kind === "pending";
@@ -56,6 +59,24 @@ export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
   useEffect(() => {
     latest.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [last?.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!suggestions.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setOpen(false); toggle.current?.focus(); }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
 
   async function ask(message: string, suggestion?: SuggestedTopic, selectedSkuId?: string, retry = false) {
     const question = message.trim();
@@ -68,6 +89,7 @@ export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
         ? [...prev.slice(0, -1), { id, question, reply }]
         : [...prev, { id, question, reply }]);
     }
+    setOpen(false);
     setInput("");
     composer.current?.focus({ preventScroll: true });
     if (step.kind === "text") { show(step); return; }
@@ -106,7 +128,7 @@ export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
 
   function startChat() {
     if (inFlight.current) return;
-    setTurns([]); setDraft(undefined); setInput("");
+    setTurns([]); setDraft(undefined); setInput(""); setOpen(false);
     composer.current?.focus({ preventScroll: true });
   }
 
@@ -150,32 +172,31 @@ export function DecisionAgent({ comparison }: { comparison: ReactNode }) {
           <AgentMark /><h2>今天想测算什么？</h2>
         </div>
       )}
-      <div className="chat-input-area">
-        <section className="chat-suggestions" aria-labelledby="suggestions-title">
-          <h3 id="suggestions-title"><Lightbulb size={14} aria-hidden />推荐问题</h3>
-          <div className="suggestion-list">
-            {suggestedQuestions.map((q) => (
-              <button key={q.topic} type="button" disabled={busy} onClick={() => void ask(q.text, q.topic)}>
+      <form className="chat-composer" onSubmit={send}>
+        <textarea ref={composer} aria-label="输入经营问题" rows={2} maxLength={1500}
+          placeholder={last ? "回复决策 Agent…" : "问问商品净利率、目标销量，或促销方案…"}
+          value={input} onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }} />
+        <div className="chat-actions">
+          <div className="chat-suggestions" ref={suggestions}>
+            <button ref={toggle} type="button" className="suggestion-trigger" aria-expanded={open}
+              aria-controls={open ? "agent-suggestions" : undefined} disabled={busy} onClick={() => setOpen(!open)}>
+              <Lightbulb size={15} aria-hidden />推荐问题
+            </button>
+            {open && <div className="suggestion-popover" id="agent-suggestions" role="group" aria-label="推荐问题">
+              {suggestedQuestions.map((q) => <button key={q.topic} type="button" onClick={() => void ask(q.text, q.topic)}>
                 <span>{q.text}</span><ChevronRight size={14} aria-hidden />
-              </button>
-            ))}
+              </button>)}
+            </div>}
           </div>
-        </section>
-        <form className="chat-composer" onSubmit={send}>
-          <textarea ref={composer} aria-label="输入经营问题" rows={2} maxLength={1500}
-            placeholder={last ? "回复决策 Agent…" : "问问商品净利率、目标销量，或促销方案…"}
-            value={input} onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }} />
-          <div className="chat-actions">
-            <button className="chat-send" type="submit" aria-label="发送消息" disabled={busy || !input.trim()}><ArrowUp size={19} strokeWidth={2.3} aria-hidden /></button>
-          </div>
-        </form>
-      </div>
+          <button className="chat-send" type="submit" aria-label="发送消息" disabled={busy || !input.trim()}><ArrowUp size={19} strokeWidth={2.3} aria-hidden /></button>
+        </div>
+      </form>
     </div>
   );
 }
