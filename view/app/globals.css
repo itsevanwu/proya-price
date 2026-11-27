@@ -105,7 +105,7 @@ select { min-width: 0; min-height: 38px; max-width: 100%; border-radius: 6px; ba
 .health-list { display: grid; margin: 1px 14px 14px; }
 .health-item { display: flex; align-items: center; width: 100%; min-height: 60px; padding: 8px 6px; gap: 9px; border: 0; border-top: 1px solid var(--rule); background: var(--white); color: var(--ink); text-align: left; }
 .health-item:hover { background: #f6faf9; }
-.health-icon, .insight-icon, .prompt-icon, .assistant-logo { display: grid; place-items: center; flex: 0 0 auto; background: var(--teal-soft); color: var(--teal-dark); border-radius: 6px; width: 33px; height: 33px; }
+.health-icon, .prompt-icon, .assistant-logo { display: grid; place-items: center; flex: 0 0 auto; background: var(--teal-soft); color: var(--teal-dark); border-radius: 6px; width: 33px; height: 33px; }
 .health-copy { min-width: 0; flex: 1 1 auto; }
 .health-copy strong, .health-copy small { display: block; }
 .health-copy strong { font-size: 13px; }
@@ -114,13 +114,6 @@ select { min-width: 0; min-height: 38px; max-width: 100%; border-radius: 6px; ba
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 4px; white-space: nowrap; font-size: 11px; font-weight: 650; }
 .status.pass { background: #e9f4ee; color: #236147; }
 .status.watch { background: #fbf1dd; color: var(--warning); }
-.insight-strip { display: flex; align-items: center; gap: 12px; min-height: 69px; padding: 12px 17px; border: 1px solid #d1e5e2; border-radius: var(--radius); background: #edf6f4; transition: transform 150ms var(--ease), border-color 150ms var(--ease); }
-.insight-strip:hover { transform: translateY(-2px); border-color: #89b9b0; }
-.insight-icon { background: #d7eee8; width: 36px; height: 36px; }
-.insight-strip strong, .insight-strip small { display: block; }
-.insight-strip strong { font-weight: 720; }
-.insight-strip small { margin-top: 2px; color: var(--muted); }
-.insight-strip b { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; white-space: nowrap; color: var(--teal-dark); font-size: 12px; }
 .text-link { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 36px; white-space: nowrap; color: var(--teal-dark); font-size: 12px; font-weight: 700; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 
@@ -216,7 +209,7 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .prompt-list small { color: var(--muted); font-size: 11px; }
 .prompt-list b { margin-top: 2px; font-size: 13px; }
 .prompt-arrow { color: var(--teal-dark); transition: transform 150ms var(--ease); }
-.prompt-list button:hover .prompt-arrow, .insight-strip:hover b svg { transform: translateX(2px); }
+.prompt-list button:hover .prompt-arrow { transform: translateX(2px); }
 .chat-panel .panel-header { align-items: center; border-bottom: 1px solid var(--rule); }
 .assistant-id { display: flex; align-items: center; gap: 10px; }
 .assistant-logo { width: 40px; height: 40px; background: var(--dark); color: #e1f3f2; }
@@ -312,9 +305,6 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .legend i { width: 12px; }
   .plot { height: 225px; margin-inline: 3px 6px; }
   .health-list { grid-template-columns: minmax(0, 1fr); margin-inline: 9px; }
-  .insight-strip { flex-wrap: wrap; padding: 10px; gap: 7px; }
-  .insight-strip > span:nth-child(2) { flex: 1; }
-  .insight-strip b { min-height: 36px; }
   .driver-grid { grid-template-columns: repeat(2, 1fr); }
   .drivers-content, .breakdown { padding-inline: 13px; }
   .parameter-panel fieldset { padding-inline: 13px; }

@@ -31,7 +31,7 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
           { label: "活动期间预测误差", value: fixedMetrics.activityWape === null ? "无活动" : percent(fixedMetrics.activityWape) },
         ],
         points: ["把每天多估或少估的件数加起来，再除以实际销量，可以看出总共差了多少。", "备货时单独看大促几天的误差和预计范围，平日的平均数字容易掩盖大促少估的情况。"],
-        source: { label: "看预测和实际差多少", href: "/?tab=fit#validation" },
+        source: { label: "查看每日销量走势", href: "/?tab=fit#fit-heading" },
       };
     }
     case "checks": {

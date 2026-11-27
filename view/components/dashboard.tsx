@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowDownRight, ArrowRight, CalendarDays, ChartNoAxesCombined, ChevronRight, Database, Gauge, ShieldCheck, TrendingUp, Waypoints } from "lucide-react";
+import { Activity, ArrowRight, CalendarDays, ChartNoAxesCombined, ChevronRight, Database, Gauge, ShieldCheck, TrendingUp, Waypoints } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { activities, contributions, dataChecks, diagnostics, getPerformance, model, promotionSignals, units, type Check, type FitMode, type Scope } from "@/lib/demo-data";
@@ -111,26 +111,6 @@ function HealthPanel({ move }: { move: (tab: DashboardTab) => void }) {
             <ChevronRight size={13} className="health-arrow" aria-hidden />
           </button>
         ))}
-      </div>
-    </section>
-  );
-}
-
-function Validation({ scope }: { scope: Scope }) {
-  const { fixedMetrics, folds } = useMemo(() => getPerformance(scope), [scope]);
-  const rows = [{ name: "整段核对", start: model.testStart, end: model.testEnd, cutoff: model.trainEnd, ...fixedMetrics }, ...folds];
-  return (
-    <section id="validation" className="panel" aria-labelledby="validation-heading">
-      <div className="panel-header">
-        <div><h2 id="validation-heading">预测与实际差多少</h2><p>{scope === "all" ? "全店" : units.find((unit) => unit.id === scope)?.name} · 预测误差越低，销量越接近实际</p></div>
-      </div>
-      <div className="table-scroll" role="region" aria-label="销量预测对照表" tabIndex={0}>
-        <table>
-          <thead><tr><th scope="col">核对方式</th><th scope="col">参考数据截至</th><th scope="col">核对日期</th><th scope="col" className="num">预测误差</th><th scope="col" className="num">简单估算的误差</th><th scope="col" className="num">活动期间误差</th><th scope="col" className="num">落在预计范围内</th></tr></thead>
-          <tbody>{rows.map((row) => (
-            <tr key={row.name}><th scope="row">{row.name}</th><td>{row.cutoff}</td><td>{row.start.slice(0, 4)}.{shortDate(row.start)} – {shortDate(row.end)}</td><td className="num">{percent(row.wape)}</td><td className="num">{percent(row.naiveWape)}</td><td className="num">{row.activityWape === null ? "无活动" : percent(row.activityWape)}</td><td className="num">{percent(row.coverage)}</td></tr>
-          ))}</tbody>
-        </table>
       </div>
     </section>
   );
@@ -252,17 +232,9 @@ export function Dashboard({ initialTab }: { initialTab: DashboardTab }) {
         {dashboardTabs.map(({ id, label }) => <button type="button" key={id} aria-current={tab === id ? "true" : undefined} onClick={() => setTab(id)}>{label}</button>)}
       </nav>
       {tab === "fit" && (
-        <div className="panel-stack">
-          <div className="overview-grid">
-            <FitPanel mode={mode} setMode={setMode} scope={scope} setScope={setScope} />
-            <HealthPanel move={setTab} />
-          </div>
-          <Link className="insight-strip" href="/assistant?question=fit">
-            <span className="insight-icon"><ArrowDownRight size={20} aria-hidden /></span>
-            <span><strong>过去销量对得上，后面的预测就准吗？</strong><small>对照后续实际销量，尤其看看大促几天差多少。</small></span>
-            <b>查看经营简报 <ArrowRight size={16} aria-hidden /></b>
-          </Link>
-          <Validation scope={scope} />
+        <div className="overview-grid">
+          <FitPanel mode={mode} setMode={setMode} scope={scope} setScope={setScope} />
+          <HealthPanel move={setTab} />
         </div>
       )}
       {tab === "drivers" && <Drivers />}
