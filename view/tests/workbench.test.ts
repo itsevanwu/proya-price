@@ -5,7 +5,7 @@ import { POST as simulateRequest } from "../app/api/simulate/route";
 import { respond } from "../lib/assistant";
 import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
-import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, type ModelPlan } from "../lib/plan";
+import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, referenceWindow, type ModelPlan } from "../lib/plan";
 import { simulate } from "../lib/simulation";
 
 function jsonRequest(endpoint: string, body: unknown) {
@@ -81,14 +81,34 @@ test("按单元与变量提示外推，区间和利润分解与计算结果一�
   assert.equal(regular.pending_plan_extrapolation.length, 0);
 });
 
-test("拒绝错误历史窗口、两阶段倒挂价格和非法成本，支持带符号的模型口径", () => {
+test("拒绝无效或无法匹配的日期、倒挂价格和非法成本，支持带符号的模型口径", () => {
   for (const invalid of [
     null, { ...defaultPlan, peak_price_ratio: 0.91 }, { ...defaultPlan, fixed_cost: -1 },
     { ...defaultPlan, start: "2025-02-29" }, { ...defaultPlan, start: "2025-12-31" },
-    { ...defaultPlan, end: "2026-04-10" }, { ...defaultPlan, gift_ratio: "0" },
+    { ...defaultPlan, end: "2030-04-10" }, { ...defaultPlan, gift_ratio: "0" },
   ]) assert.ok("error" in parsePlan(invalid));
   assert.deepEqual(parsePlan({ ...modelPlan, x_price: -0.05 }), { plan: { ...modelPlan, x_price: -0.05 } });
   assert.deepEqual(parsePlan({ ...defaultPlan, x_price: -0.05 }), { plan: defaultPlan });
+});
+
+test("未来活动使用可用的最近同期，保持活动天数", () => {
+  assert.deepEqual(referenceWindow("2026-12-29", "2027-01-03"), { start: "2024-12-29", end: "2025-01-03" });
+  assert.deepEqual(referenceWindow("2028-02-29", "2028-03-02"), { start: "2025-02-28", end: "2025-03-02" });
+  assert.deepEqual(referenceWindow("2024-02-29", "2024-02-29"), { start: "2024-02-29", end: "2024-02-29" });
+});
+
+test("接口保留未来活动日期，并以往年同期走原有方案模拟", async () => {
+  const future = { ...defaultPlan, start: "2027-06-12", end: "2027-06-20" };
+  const response = await simulateRequest(jsonRequest("simulate", future));
+  assert.equal(response.status, 200);
+  const { input, ...analysis } = await response.json();
+  assert.deepEqual(input, future);
+  const historical = simulate(defaultPlan)!;
+  assert.deepEqual(analysis.pending_plan_sim, historical.pending_plan_sim);
+  assert.deepEqual(analysis.pending_plan_extrapolation, historical.pending_plan_extrapolation);
+  assert.deepEqual(analysis.depth_scan, historical.depth_scan);
+  const direct = simulate({ ...modelPlan, start: future.start, end: future.end })!;
+  assert.deepEqual(direct.pending_plan_sim, simulate(modelPlan)!.pending_plan_sim);
 });
 
 test("导出 CSV 使用现有方案列、比例小数与空赠品字段", () => {

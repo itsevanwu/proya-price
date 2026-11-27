@@ -39,6 +39,29 @@ function isoDate(value: unknown): value is string {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function referenceWindow(start: string, end: string) {
+  if (!isoDate(start) || !isoDate(end) || end < start || start < planHistory.start) return null;
+  if (end <= planHistory.end) return { start, end };
+
+  const duration = Date.parse(end) - Date.parse(start);
+  const lastDate = Date.parse(planHistory.end);
+  if (duration > lastDate - Date.parse(planHistory.start)) return null;
+
+  const [year, month, day] = start.split("-").map(Number);
+  const firstYear = Number(planHistory.start.slice(0, 4));
+  const lastYear = Math.min(year, Number(planHistory.end.slice(0, 4)));
+  for (let candidate = lastYear; candidate >= firstYear; candidate -= 1) {
+    const lastDayOfMonth = new Date(Date.UTC(candidate, month, 0)).getUTCDate();
+    const from = new Date(Date.UTC(candidate, month - 1, Math.min(day, lastDayOfMonth)));
+    const referenceStart = from.toISOString().slice(0, 10);
+    if (referenceStart >= planHistory.start && from.getTime() + duration <= lastDate) {
+      const referenceEnd = new Date(from.getTime() + duration);
+      return { start: referenceStart, end: referenceEnd.toISOString().slice(0, 10) };
+    }
+  }
+  return null;
+}
+
 function between(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
@@ -54,9 +77,9 @@ export function parsePlan(value: unknown): ParsedPlan {
     return { error: "请填写方案名称。" };
   }
   if (typeof scope !== "string" || !scope.trim() || scope.length > 150) return { error: "请选择参加活动的商品或系列。" };
-  if (!isoDate(start) || !isoDate(end) || end < start || start < planHistory.start || end > planHistory.end) {
-    return { error: `请选择 ${planHistory.start} 至 ${planHistory.end} 内的活动日期，结束日期要在开始日期当天或之后。` };
-  }
+  if (!isoDate(start) || !isoDate(end) || end < start) return { error: "请填写有效的活动日期，结束日期要在开始日期当天或之后。" };
+  if (start < planHistory.start) return { error: `活动开始日期须在 ${planHistory.start} 当天或之后。` };
+  if (!referenceWindow(start, end)) return { error: "未找到天数相同的往年同期，请缩短活动时间。" };
   if (!between(fixed_cost, 0, Number.MAX_SAFE_INTEGER)) return { error: "固定投入须为非负金额，未设置时填 0。" };
 
   const meta = { plan_id: plan_id.trim(), plan_name: plan_name.trim(), scope: scope.trim(), start, end, fixed_cost };

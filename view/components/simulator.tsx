@@ -3,7 +3,7 @@
 import { ArrowRight, CircleAlert, Download, FlaskConical, Info, SlidersHorizontal } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { integer, money, percent, signed, tenThousands } from "@/lib/format";
-import { defaultPlan, isBusiness, modelFields, planCsv, planHistory, presets, type BusinessPlan } from "@/lib/plan";
+import { defaultPlan, isBusiness, modelFields, planCsv, planHistory, presets, referenceWindow, type BusinessPlan } from "@/lib/plan";
 import type { SimulationResult } from "@/lib/simulation";
 import { scopeOptions } from "@/lib/products";
 import { Dropdown } from "./dropdown";
@@ -60,6 +60,9 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
   const resultArea = useRef<HTMLDivElement>(null);
 
   const plan = result.pending_plan_sim;
+  const usesReference = result.input.start !== plan.start || result.input.end !== plan.end;
+  const draftReference = referenceWindow(draft.start, draft.end);
+  const csv = planCsv({ ...result.input, start: plan.start, end: plan.end });
   const warnings = result.pending_plan_extrapolation;
   const business = isBusiness(result.input);
   const stale = JSON.stringify(draft) !== JSON.stringify(submitted);
@@ -151,14 +154,18 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div className="plan-date-grid">
               <div className="plan-field">
                 <label className="field-label" htmlFor="start">活动开始日期</label>
-                <input id="start" type="date" min={planHistory.start} max={draft.end || planHistory.end} required value={draft.start} onChange={(event) => edit("start", event.target.value)} />
+                <input id="start" type="date" min={planHistory.start} required aria-describedby="activity-date-note" value={draft.start} onChange={(event) => edit("start", event.target.value)} />
               </div>
               <div className="plan-field">
                 <label className="field-label" htmlFor="end">活动结束日期</label>
-                <input id="end" type="date" min={draft.start || planHistory.start} max={planHistory.end} required value={draft.end} onChange={(event) => edit("end", event.target.value)} />
+                <input id="end" type="date" min={draft.start || planHistory.start} required aria-describedby="activity-date-note" value={draft.end} onChange={(event) => edit("end", event.target.value)} />
               </div>
             </div>
-            <small className="date-bounds">可选日期为 {planHistory.start} 至 {planHistory.end}，试算采用当时的销售环境。</small>
+            <small id="activity-date-note" className="date-bounds">
+              {draftReference && draftReference.start !== draft.start
+                ? `试算将参照 ${draftReference.start} 至 ${draftReference.end}。`
+                : "可填未来日期，试算参照往年同期。"}
+            </small>
             <div className="plan-mode">
               <span className="field-label">优惠填写方式</span>
               <div className="segmented" role="group" aria-label="优惠填写方式">
@@ -194,7 +201,12 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
         <div className="panel-stack result-area" aria-busy={pending} ref={resultArea}>
           <section className="panel outcome" aria-labelledby="outcome-heading">
             <div className="panel-header">
-              <div><h2 id="outcome-heading">这场活动预计表现</h2><p>{plan.plan_name} · {displayScope(plan.scope)} · {plan.n_units} 个商品</p><p>{plan.start} 至 {plan.end} · 演示数据</p></div>
+              <div>
+                <h2 id="outcome-heading">这场活动预计表现</h2>
+                <p>{plan.plan_name} · {displayScope(plan.scope)} · {plan.n_units} 个商品</p>
+                <p>活动日期 {result.input.start} 至 {result.input.end}{!usesReference && " · 演示数据"}</p>
+                {usesReference && <p>试算参照 {plan.start} 至 {plan.end} · 演示数据</p>}
+              </div>
               {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待试算</span>}
             </div>
             <div className="outcome-grid" aria-live="polite">
@@ -205,7 +217,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div className="plan-summary">
               <span>平均到手价（叠券前 / 后） <b>{percent(plan.implied_std_price_ratio)} / {percent(plan.implied_peak_price_ratio)}</b></span>
               <span>与平时优惠相比 <b>直降 {pp(plan.avg_x_price)} · 叠券 {pp(plan.avg_x_order)} · 赠品 {pp(plan.avg_x_gift)}</b></span>
-              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(planCsv(result.input))}`} download="pending_plans.csv"><Download size={15} aria-hidden />下载已试算的活动表</a>
+              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="pending_plans.csv"><Download size={15} aria-hidden />{usesReference ? "下载按参照日期试算的活动表" : "下载已试算的活动表"}</a>
             </div>
           </section>
           {warnings.length > 0 && (

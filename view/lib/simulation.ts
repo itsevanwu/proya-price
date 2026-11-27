@@ -1,4 +1,4 @@
-import { isBusiness, modelFields, type Depth, type Plan, type Treatment } from "./plan";
+import { isBusiness, modelFields, referenceWindow, type Depth, type Plan, type Treatment } from "./plan";
 import { dates, demoDraws, historicalFeatures, historicalPath, lagDays, logEffect, makeFeatures, observedUnits, panel, passThrough, profiles, zeroDepth } from "./synthetic-scenario-panel";
 
 export type Extrapolation = {
@@ -185,9 +185,10 @@ function evaluator(units: number[], start: number, end: number) {
 
 export function simulate(plan: Plan): SimulationResult | null {
   const units = subjectUnits(plan.scope);
-  const start = dates.indexOf(plan.start);
-  const end = dates.indexOf(plan.end);
-  if (!units.length || start < 0 || end < start) return null;
+  const reference = referenceWindow(plan.start, plan.end);
+  if (!units.length || !reference) return null;
+  const start = dates.indexOf(reference.start);
+  const end = dates.indexOf(reference.end);
 
   const evaluate = evaluator(units, start, end);
   const draft = replacePath(units, start, end, plan);
@@ -210,7 +211,7 @@ export function simulate(plan: Plan): SimulationResult | null {
   return {
     input: plan,
     pending_plan_sim: {
-      plan_id: plan.plan_id, plan_name: plan.plan_name, scope: plan.scope, start: plan.start, end: plan.end, n_units: units.length,
+      plan_id: plan.plan_id, plan_name: plan.plan_name, scope: plan.scope, ...reference, n_units: units.length,
       std_price_ratio: business ? plan.std_price_ratio : null, peak_price_ratio: business ? plan.peak_price_ratio : null,
       ...implied(draft, units, start, end), ...evaluate(draft, plan.fixed_cost),
     },
