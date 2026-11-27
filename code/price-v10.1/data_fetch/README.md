@@ -19,7 +19,7 @@ python -m data_fetch
 python -m model.run_pipeline --source agg --checks-only
 ```
 
-取数结果写入 `input/data_agg/`。检查结果写入 `input/out_checks/`，其中 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。全店订单断日见 `data_checks.csv`。
+取数结果写入 `input/data_agg_v2/`。检查结果写入 `input/out_checks_v2/`，其中 `feature_coverage_by_year.csv` 按年统计进入模型的销量、优惠、控制和广告变量。对应日期的爆发日变量只在其所属年份统计。全店订单断日见 `data_checks.csv`。
 
 ```bash
 python -m data_fetch --only gift_mapping --out ./input/data_raw
@@ -28,9 +28,11 @@ python -m data_fetch --only sku_day,checks --render-only
 
 CSV 保留列名、赠品口径版本和实际查询块 `_chunk`。同目录的 `manifest.json` 记录日期、筛选条件、源表、渠道列和导出结果。使用控制台手动执行 SQL 时，将结果按预览目录结构保存为 CSV，并复制该清单。建议每次预览使用独立目录。
 
-订单按 `oid` 关联 ERP 明细，并按完整商品码组合拆出一份里的主品和赠品。主品件数、零售价合计和主品成本按有效的 ERP `num` 展开。子单金额、单量和退款按子单计算一次，赠品成本沿用现有机制分摊。份数缺失或无效时按 1 份计算，并写入质量检查。
+新版 `order_quantity_version=2` 以支付日和去重子单 `oid` 为准。宽表 `product_codes` 按完整组合区分主赠，每个主品位置计一件。宽表只写一个主品码的多份订单也计一件。状态 `refund_status=5` 在支付日整笔扣回，毛件减退款件等于净件。
 
-新订单汇总和清单中的 `order_quantity_version=1` 表示按购买份数计件。从旧数据切换时，请使用新目录完整取数，或整批刷新。读取旧数据时，数据检查会标明计件口径。
+规范价和极限价的金额分别取订单 `total_amount` 和 `share_amount`，在子单内按主品零售价权重分摊。每个价格阶段分别统计有效样本，缺失实付的子单保留销量。ERP 提供达播商品链接和按主单分摊的平台费。ERP 数量、预售和退款进入历史口径对账。
+
+`source_day.csv` 是逐支付日的宽表子单数；数据检查 `order_source_by_day.csv` 展开完整日期，标明来源缺失、仅有非主品、全部退款及正常净成交。`quantity_bridge.csv` 按月、大单品列出旧净件数、计件变化、恢复预售、切换退款及新净件数。需在不同目录保存不同口径。`input/data_agg/` 保留版本 1，历史批次可用显式 `--data-dir` 读取。
 
 默认取数保留淘宝／天猫的货架、自播、李佳琦和二梯队达播。专场排期按 ERP 商品链接和支付日匹配，各段成交区间含首尾两天，`&` 分隔的空档留空。清单记录 `live_source` 和 `live_date_basis`，`live.csv` 中的 `live_date` 是展开后的成交日，`live_window_issues.csv` 可回查异常片段及已修正的年份笔误。模型读取本批汇总清单后启用达播渠道及其特征。
 

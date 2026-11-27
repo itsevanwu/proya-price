@@ -1,8 +1,8 @@
 """在 MaxCompute 上完成订单级预处理的 SQL（MaxCompute / Hive 语法）。
 
 和 preprocess.py 的 pandas 逻辑一一对应：
-  淘宝重复 oid 去重 → 合并 ERP 明细 / ERP Main → 剔除预售未付尾款 → 收入 = ERP share_amount，
-  退款比例 = refund_amount / share_amount → 自播 / 达播 / 货架标签 → product_codes 拆件 →
+  淘系订单按 oid 去重，按宽表 refund_status 判断退款，按订单 share_amount 计算实付。
+  ERP 补商品链接、平台费及对账信息。 自播 / 达播 / 货架标签 → product_codes 拆件 →
   主品/赠品 → 按零售价权重分摊金额、赠品成本、佣金、平台费 → 单品×日汇总（含两阶段峰值）。
 
 所有查询只读，结果都是汇总表，按日期切块后每块远小于 1 万行。
@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from .config import Config
 
 NUM_RE = "^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$"
-ORDER_QUANTITY_VERSION = 1
+ORDER_QUANTITY_VERSION = 2
 
 
 def N(expr: str) -> str:
@@ -187,7 +187,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
     ctes.append("""o3 AS (
   SELECT o2.*,
          CASE WHEN trade_status = 20 OR (trade_status = 80 AND pay_status = 1) THEN 1 ELSE 0 END AS presale_unpaid,
-         CASE WHEN has_erp = 1 AND erp_share IS NOT NULL THEN erp_share ELSE share_amount END AS paid_src,
+         share_amount AS paid_src,
          CASE WHEN refund_status = 5 THEN 1.0 ELSE 0.0 END AS status5
   FROM o2
 )""")
@@ -201,16 +201,16 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
     ctes.append(f"""o4 AS (
   SELECT o3.*,
          CASE WHEN has_erp = 1 THEN LEAST(GREATEST(COALESCE(
-                CASE WHEN paid_src > 0 THEN refund_amount / paid_src END,
+                CASE WHEN COALESCE(erp_share, paid_src) > 0 THEN refund_amount / COALESCE(erp_share, paid_src) END,
                 CASE WHEN qty > 0 THEN refund_num / qty END,
                 status5), 0.0), 1.0)
-              ELSE status5 END AS refund_frac,
+              ELSE status5 END AS erp_refund_frac,
          {use_pfee} AS pfee_o,
          CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL
               THEN {cfg.rules.default_commission_rate} * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
          CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL THEN 1 ELSE 0 END AS comm_imputed,
          {pf} AS platform_funded
-  FROM o3 WHERE presale_unpaid = 0
+  FROM o3
 )""")
     # 渠道标签：自播 > 达播 > 货架
     joins, chan = [], "'货架'"
@@ -223,9 +223,9 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
         joins.append("LEFT JOIN sl ON o.oid = sl.sub_order")
         chan = f"CASE WHEN sl.sub_order IS NOT NULL THEN '自播' ELSE {chan} END"
     ctes.append(f"""o5 AS (
-  SELECT o.*, {chan} AS channel, 1.0 - o.refund_frac AS keep, 1 AS k,
+  SELECT o.*, {chan} AS channel, 1.0 - o.status5 AS keep, 1 AS k,
          CASE WHEN qty >= 1 AND qty = FLOOR(qty) THEN 1 ELSE 0 END AS has_purchase_qty,
-         CASE WHEN qty >= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS purchase_qty
+         CASE WHEN qty >= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS erp_qty
   FROM o4 o {' '.join(joins)}
 )""")
     # 产品主数据：编码去后缀、去重（未删除、有成本优先）、主品/赠品
@@ -245,7 +245,7 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
               WHEN product_type IN ({_in(pc.main_types)}) OR retail_price > 0 THEN 'main' ELSE 'unknown' END AS prole
   FROM p0 WHERE rn = 1
 )""")
-    # 先拆一份中的商品码。ERP 购买份数在角色确定后应用到主品。
+    # 先匹配完整主赠组合，每个主品编码位置计一件。
     ctes.append(f"""rules_distinct AS (
   SELECT DISTINCT TRIM(final_code_combination) AS combination,
          {S('main_product_code')} AS main_codes, {S('gift_product_code')} AS gift_codes
@@ -258,10 +258,10 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
     ctes.append("""order_roles AS (
   SELECT o.oid, CASE WHEN r.combination IS NULL THEN o.product_codes ELSE r.main_codes END AS codes,
          CASE WHEN r.combination IS NOT NULL THEN 'main' END AS mapped_role
-  FROM o5 o LEFT JOIN rules r ON o.product_codes = r.combination
+  FROM o1 o LEFT JOIN rules r ON o.product_codes = r.combination
   UNION ALL
   SELECT o.oid, r.gift_codes AS codes, 'gift' AS mapped_role
-  FROM o5 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
+  FROM o1 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
 )""")
     ctes.append("""it0 AS (
   SELECT o.oid, o.mapped_role, REGEXP_REPLACE(TRIM(code), '[-_][0-9]+$', '') AS code_norm
@@ -290,20 +290,20 @@ def base_ctes(cfg: Config, start: str, end: str) -> str:
   FROM it2 WHERE product_cost IS NOT NULL AND retail_price > 0
 )""")
     ctes.append("""it3a AS (
-  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category, o.purchase_qty,
+  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category,
          i.retail_price, i.product_cost, CASE WHEN ws.ws > 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
-         COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
+         o.total_amount, o.paid_src,
          o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
          cr.cost_rate
   FROM it2 i JOIN wsum ws ON i.oid = ws.oid JOIN o5 o ON i.oid = o.oid
   LEFT JOIN gift g ON i.oid = g.oid JOIN cr ON i.k = cr.k
 )""")
     ctes.append("""it3 AS (
-  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w, purchase_qty,
+  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w,
          total_amount * w AS sales, paid_src * w AS paid, commission * w AS comm, platform_funded * w AS pfund,
          gift_cost_order * w AS gift_cost, pfee_o * w AS pfee,
-         COALESCE(product_cost, retail_price * cost_rate) * purchase_qty AS cogs,
-         COALESCE(retail_price * purchase_qty, total_amount * w) AS retail
+         COALESCE(product_cost, retail_price * cost_rate) AS cogs,
+         COALESCE(retail_price, total_amount * w) AS retail
   FROM it3a
 )""")
     return "WITH " + ",\n".join(ctes)
@@ -321,30 +321,52 @@ def q_sku_day(cfg: Config, start: str, end: str) -> str:
     known = _in([c for c, _ in chans])
     ch_cols = []
     for c, suf in chans:
-        ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN purchase_qty * keep ELSE 0.0 END) AS units_{suf}")
+        ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN keep ELSE 0.0 END) AS units_{suf}")
         ch_cols.append(f"SUM(CASE WHEN channel = '{c}' THEN paid * keep ELSE 0.0 END) AS paid_{suf}")
-    ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN purchase_qty * keep ELSE 0.0 END) AS units_other")
+    ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN keep ELSE 0.0 END) AS units_other")
     ch_cols.append(f"SUM(CASE WHEN channel NOT IN ({known}) THEN paid * keep ELSE 0.0 END) AS paid_other")
-    return base_ctes(cfg, start, end) + f"""
+    # 取线性分位数的相邻两件。近似分位数会随 ERP 连接引起的执行顺序改变。
+    def percentile(stage):
+        pos, rank, value = f"pos{stage}", f"rank{stage}", f"ratio{stage}"
+        fraction = f"({pos} - FLOOR({pos}))"
+        return (f"SUM(CASE WHEN {rank} = FLOOR({pos}) THEN {value} * (1 - {fraction}) "
+                f"WHEN {rank} = CEIL({pos}) THEN {value} * {fraction} END)")
+
+    return base_ctes(cfg, start, end) + f""",
+priced AS (
+  SELECT it3.*, CASE WHEN retail > 0 THEN sales / retail END AS ratio1,
+         CASE WHEN retail > 0 THEN paid / retail END AS ratio2 FROM it3{_chan_where(cfg)}
+),
+ranked AS (
+  SELECT priced.*,
+         ROW_NUMBER() OVER (PARTITION BY sku, pay_date ORDER BY ratio1 ASC NULLS LAST) AS rank1,
+         ROW_NUMBER() OVER (PARTITION BY sku, pay_date ORDER BY ratio2 ASC NULLS LAST) AS rank2,
+         1 + (COUNT(ratio1) OVER (PARTITION BY sku, pay_date) - 1) * {q} AS pos1,
+         1 + (COUNT(ratio2) OVER (PARTITION BY sku, pay_date) - 1) * {q} AS pos2
+  FROM priced
+)
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version, sku, pay_date AS dt,
-       SUM(purchase_qty * keep) AS units, SUM(purchase_qty) AS units_gross,
+       SUM(keep) AS units, COUNT(1) AS units_gross, SUM(1 - keep) AS refund_units,
        SUM(w) AS orders_gross, SUM(w * (1.0 - keep)) AS refund_orders,
        SUM(retail * keep) AS retail, SUM(sales * keep) AS sales, SUM(paid * keep) AS paid, SUM(comm * keep) AS comm,
        SUM(pfund * keep) AS pfund, SUM(gift_cost * keep) AS gift_cost, SUM(cogs * keep) AS cogs,
        SUM(COALESCE(pfee, 0.0) * keep) AS pfee,
        SUM(CASE WHEN pfee IS NOT NULL THEN paid * keep ELSE 0.0 END) AS pfee_base,
-       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN sales / retail END, purchase_qty, {q}) AS peak1,
-       PERCENTILE_APPROX(CASE WHEN retail > 0 THEN paid / retail END, purchase_qty, {q}) AS peak2,
-       SUM(CASE WHEN retail > 0 THEN purchase_qty ELSE 0.0 END) AS n_peak,
+       {percentile(1)} AS peak1,
+       {percentile(2)} AS peak2,
+       COUNT(CASE WHEN retail > 0 AND sales IS NOT NULL THEN 1 END) AS n_peak1,
+       COUNT(CASE WHEN retail > 0 AND paid IS NOT NULL THEN 1 END) AS n_peak2,
+       SUM(CASE WHEN sales IS NOT NULL THEN retail * keep END) AS retail_sales_valid,
+       SUM(CASE WHEN paid IS NOT NULL THEN retail * keep END) AS retail_paid_valid,
        {(','+chr(10)+'       ').join(ch_cols)}
-FROM it3{_chan_where(cfg)} GROUP BY sku, pay_date"""
+FROM ranked GROUP BY sku, pay_date"""
 
 
 def q_code_day(cfg: Config, start: str, end: str) -> str:
     """产品编码（10 码）× 日 的成交件数和成交额（不扣退款：退款不改变成交价），用于按"每个编码的最高成交价"定常态日。"""
     return base_ctes(cfg, start, end) + f"""
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
-       code_norm AS code, sku, pay_date AS dt, SUM(purchase_qty) AS n, SUM(paid) AS paid, SUM(sales) AS sales
+       code_norm AS code, sku, pay_date AS dt, COUNT(1) AS n, COUNT(paid) AS n_paid, SUM(paid) AS paid, SUM(sales) AS sales
 FROM it3{_chan_where(cfg)} GROUP BY code_norm, sku, pay_date"""
 
 
@@ -352,19 +374,19 @@ def q_sku_attr(cfg: Config, start: str, end: str) -> str:
     return base_ctes(cfg, start, end) + f"""
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version,
        sku, MAX(series) AS series, MAX(third_category) AS third_category,
-       SUM(paid * keep) AS paid_total, SUM(purchase_qty * keep) AS units_total
+       SUM(paid * keep) AS paid_total, SUM(keep) AS units_total
 FROM it3{_chan_where(cfg)} GROUP BY sku"""
 
 
 def q_goods_map(cfg: Config, start: str, end: str) -> str:
     return base_ctes(cfg, start, end) + f"""
 SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_version, goods_id, sku,
-       SUM(purchase_qty) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
+       COUNT(1) AS n FROM it3 WHERE goods_id IS NOT NULL GROUP BY goods_id, sku"""
 
 
 def q_channel_counts(cfg: Config, start: str, end: str) -> str:
-    return base_ctes(cfg, start, end) + """
-SELECT channel, COUNT(1) AS n FROM o5 GROUP BY channel"""
+    return base_ctes(cfg, start, end) + f"""
+SELECT {ORDER_QUANTITY_VERSION} AS order_quantity_version, channel, COUNT(1) AS n FROM o5 GROUP BY channel"""
 
 
 def q_checks(cfg: Config, start: str, end: str) -> str:
@@ -394,11 +416,11 @@ e AS (
   FROM o3
 ),
 r AS (
-  SELECT 1 AS k, COUNT(1) AS orders_kept,
-         SUM(CASE WHEN has_erp = 1 AND refund_frac >= 0.999 THEN 1 ELSE 0 END) AS refund_full_orders,
-         SUM(CASE WHEN has_erp = 1 AND refund_frac > 0.001 AND refund_frac < 0.999 THEN 1 ELSE 0 END) AS refund_partial_orders,
-         SUM(CASE WHEN has_erp = 1 AND status5 = 1 AND refund_frac <= 0.001 THEN 1 ELSE 0 END) AS refund_status5_but_erp_no_refund,
-         SUM(CASE WHEN has_erp = 1 AND status5 = 0 AND refund_frac > 0.001 THEN 1 ELSE 0 END) AS erp_refund_but_status_not5,
+  SELECT 1 AS k, COUNT(1) AS orders_kept, SUM(status5) AS order_refunds, COUNT(1) - COUNT(paid_src) AS missing_order_paid,
+         SUM(CASE WHEN has_erp = 1 AND erp_refund_frac >= 0.999 THEN 1 ELSE 0 END) AS refund_full_orders,
+         SUM(CASE WHEN has_erp = 1 AND erp_refund_frac > 0.001 AND erp_refund_frac < 0.999 THEN 1 ELSE 0 END) AS refund_partial_orders,
+         SUM(CASE WHEN has_erp = 1 AND status5 = 1 AND erp_refund_frac <= 0.001 THEN 1 ELSE 0 END) AS refund_status5_but_erp_no_refund,
+         SUM(CASE WHEN has_erp = 1 AND status5 = 0 AND erp_refund_frac > 0.001 THEN 1 ELSE 0 END) AS erp_refund_but_status_not5,
          SUM(comm_imputed) AS commission_imputed_orders,
          SUM(pfee_base_flag) AS orders_with_pfee
   FROM (SELECT o4.*, CASE WHEN pfee_o IS NOT NULL THEN 1 ELSE 0 END AS pfee_base_flag FROM o4) x
@@ -414,8 +436,8 @@ itc AS (
 nm AS (
   SELECT 1 AS k, COUNT(1) AS orders_with_main,
          SUM(o.has_purchase_qty) AS orders_with_purchase_qty,
-         SUM(CASE WHEN o.purchase_qty > 1 THEN 1 ELSE 0 END) AS multi_pack_orders,
-         SUM(CASE WHEN o.purchase_qty > 1 AND mw.has_gift_mapping = 0
+         SUM(CASE WHEN o.erp_qty > 1 THEN 1 ELSE 0 END) AS multi_pack_orders,
+         SUM(CASE WHEN o.erp_qty > 1 AND mw.has_gift_mapping = 0
                    AND o.product_codes RLIKE '[|,]' THEN 1 ELSE 0 END) AS multi_pack_unmapped_combos
   FROM mainw mw JOIN o5 o ON mw.oid = o.oid
 ){sl}
@@ -423,7 +445,7 @@ SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_ver
        raw.orders_raw, plat.orders_platform, plat.orders_platform - dd.orders_dedup AS dup_oid_rows, dd.orders_dedup,
        e.erp_matched, e.erp_main_matched, e.presale_unpaid_orders, e.presale_unpaid_amount,
        e.share_both, e.share_equal, e.share_diff_amount,
-       r.orders_kept, r.refund_full_orders, r.refund_partial_orders, r.refund_status5_but_erp_no_refund,
+       r.orders_kept, r.order_refunds, r.missing_order_paid, r.refund_full_orders, r.refund_partial_orders, r.refund_status5_but_erp_no_refund,
        r.erp_refund_but_status_not5, r.commission_imputed_orders,
        itc.items_total, itc.items_unmatched, itc.items_cost_missing,
        itc.gift_mapped_orders, r.orders_kept - itc.gift_mapped_orders AS gift_fallback_orders, itc.main_to_gift, itc.gift_cost_missing,
@@ -431,6 +453,27 @@ SELECT 1 AS gift_mapping_version, {ORDER_QUANTITY_VERSION} AS order_quantity_ver
        {', slc.self_live_suborders, slc.self_live_matched' if sl else ''}
 FROM raw JOIN plat ON raw.k = plat.k JOIN dd ON raw.k = dd.k JOIN e ON raw.k = e.k JOIN r ON raw.k = r.k
 JOIN itc ON raw.k = itc.k JOIN nm ON raw.k = nm.k{' JOIN slc ON raw.k = slc.k' if sl else ''}"""
+
+
+def q_source_day(cfg: Config, start: str, end: str) -> str:
+    day = "SUBSTR(CAST(pay_time AS STRING), 1, 10)"
+    filters = _where(cfg, 'orders', f"platform_name IN ({_in(cfg.platforms)})", f"{day} BETWEEN '{start}' AND '{end}'")
+    return f"""SELECT {day} AS dt, COUNT(DISTINCT oid) AS source_orders
+FROM {cfg.tables['orders']} {filters} GROUP BY {day}"""
+
+
+def q_quantity_bridge(cfg: Config, start: str, end: str) -> str:
+    """净件差异按顺序拆解，依次替换计件、预售和退款规则。"""
+    return base_ctes(cfg, start, end) + f"""
+SELECT {ORDER_QUANTITY_VERSION} AS order_quantity_version, i.sku, SUBSTR(o.pay_date, 1, 7) AS month,
+       SUM(CASE WHEN presale_unpaid = 0 THEN erp_qty * (1 - erp_refund_frac) ELSE 0 END) AS old_units,
+       SUM(CASE WHEN presale_unpaid = 0 THEN (1 - erp_qty) * (1 - erp_refund_frac) ELSE 0 END) AS quantity_delta,
+       SUM(presale_unpaid * (1 - erp_refund_frac)) AS presale_delta,
+       SUM(erp_refund_frac - status5) AS refund_delta,
+       SUM(keep) AS new_units
+FROM it1 i JOIN o5 o ON i.oid = o.oid
+WHERE i.prole = 'main'{(" AND channel IN (" + _in(cfg.model_channels) + ")") if cfg.model_channels else ""}
+GROUP BY i.sku, SUBSTR(o.pay_date, 1, 7)"""
 
 
 def q_platform_counts(cfg: Config, start: str, end: str) -> str:
@@ -507,6 +550,8 @@ QUERIES = {
     "goods_map": (q_goods_map, True, False),
     "channel_counts": (q_channel_counts, True, True),
     "checks": (q_checks, True, True),
+    "source_day": (q_source_day, True, True),
+    "quantity_bridge": (q_quantity_bridge, True, False),
     "expense_day": (q_expense_day, True, True),
     "platform_counts": (q_platform_counts, True, True),
     "refund_status_counts": (q_refund_status_counts, True, True),
@@ -522,7 +567,7 @@ QUERIES = {
 def available(cfg: Config) -> list[str]:
     out = []
     for name in QUERIES:
-        if name == "goods_map" and not _has(cfg, "erp_detail"):
+        if name in ("goods_map", "quantity_bridge") and not _has(cfg, "erp_detail"):
             continue
         if name == "live" and not _has(cfg, cfg.live_source_key):
             continue

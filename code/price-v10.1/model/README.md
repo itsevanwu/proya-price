@@ -87,7 +87,7 @@ bash run_a10.sh train --source agg --chain-batch 2 --reconstruction-batch 32 \
 
 ### 通用运行方式
 
-从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg/`、`input/out_checks/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
+从 `code/price-v10.1` 运行。汇总数据和数据检查分别在 `input/data_agg_v2/`、`input/out_checks_v2/`。建模结果、方案模拟和报告默认写到 `result/model/`，滚动回测写到 `result/backtest/`。
 
 ```bash
 pip install "google-meridian==2.2.0" pandas numpy statsmodels pyarrow openpyxl sqlalchemy "plotly>=5"
@@ -125,7 +125,7 @@ python -m model.run_pipeline ... --plans pending_plans.csv
 | `products.csv` | 产品主数据 | 是 |
 | `promotions.csv` | 活动排期 | 是 |
 | `expense.csv` | 投放花费（旧版 `ads.csv` 的中文字段名也能读） | 是 |
-| `erp_detail.csv` | ERP 明细 | 否，但强烈建议：没有它就无法剔除预售、无法处理部分退款、无法匹配达播 |
+| `erp_detail.csv` | ERP 明细 | 可选，提供达播商品链接、平台费分摊依据及旧口径对账 |
 | `erp_main.csv` | ERP Main | 否：没有时不判断 pay_status，平台费用配置值 |
 | `self_live.csv` | 自播订单 | 否 |
 | `live.csv` | 达播排期 | 否 |
@@ -139,7 +139,7 @@ python -m model.run_pipeline ... --plans pending_plans.csv
 
 | 在哪做 | 做什么 | 数据量 |
 |---|---|---|
-| MaxCompute（`data_fetch/mc_sql.py`） | 去重、合并 ERP、剔除预售未付尾款、退款、渠道标签、拆件、金额分摊、单品×日汇总、两阶段峰值、数据检查计数 | 扫全量明细 |
+| MaxCompute（`data_fetch/mc_sql.py`） | 宽表去重、按状态扣除整笔退款、关联 ERP 辅助字段、渠道标签、拆件、金额分摊、单品×日汇总、两阶段峰值、数据检查计数 | 扫全量明细 |
 | 拉回本地（`data_fetch`） | 按月切块执行，每块几百到几千行；达到 1 万行上限时自动对半再切 | 单品×日约几十万行 |
 | 本地（`agg.py` + 原有代码） | 特征、建模、反事实、方案模拟、回测 | 与明细模式完全相同 |
 
@@ -150,9 +150,9 @@ pip install pyodps
 export ODPS_ACCESS_ID=... ODPS_ACCESS_KEY=... ODPS_PROJECT=... ODPS_ENDPOINT=...
 python -m data_fetch --start 2025-01-01 --end 2025-01-31 --out ./input/data_agg_test   # 先拉一个月试
 python -m data_fetch
-# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 input/data_agg/<名称>/<起始日>_<结束日>.csv
+# 2b. 生成 SQL 后在 DataWorks 执行，结果存成 input/data_agg_v2/<名称>/<起始日>_<结束日>.csv
 python -m data_fetch --render-only --out ./input/sql_rendered
-# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 input/data_agg/ 下）
+# 3. 本地从汇总结果开始（坑位费表 live_fees.csv 放在 input/data_agg_v2/ 下）
 python -m model.run_pipeline --source agg --checks-only
 python -m model.run_pipeline --source agg
 python -m model.backtest --source agg
@@ -162,7 +162,7 @@ python -m model.backtest --source agg
 
 默认汇总覆盖 2024-01-01 至 2026-09-30。直接使用项目默认汇总训练时，训练截止于 2025-12-31。数据检查验证完整汇总，滚动回测按每一折的切点留出测试期销量。
 
-**验证**：同一套 SQL 在 DuckDB 上（经 sqlglot 从 Hive 语法转写）对合成数据执行，与明细模式比对：件数、金额、成本、佣金、广告、达播变量、活动和固定投入完全一致；平台费差 0.008%（跨月主订单）；折扣力度相关 0.997–0.999（SQL 用近似分位数，长尾单元的峰值按单品件数加权）。独立取数程序已用 2026-06-01 的真实数据完成新旧 SQL 对账，并通过模型读入检查。
+**历史版本验证**：旧版 SQL 在 DuckDB 上（经 sqlglot 从 Hive 语法转写）对合成数据执行，与明细模式比对：件数、金额、成本、佣金、广告、达播变量、活动和固定投入完全一致；平台费差 0.008%（跨月主订单）；折扣力度相关 0.997–0.999（SQL 用近似分位数，长尾单元的峰值按单品件数加权）。新版汇总按主品位置排序计算线性分位数。2025-05-16 的 63 个大单品已用开启、关闭 ERP 两次取数验证，各单品的毛件、退款件、净件及两阶段价格一致。
 
 与明细模式的差别：广告只能按 `channel2` 归并（汇总表不含 `point_map`）。
 
@@ -175,8 +175,8 @@ python -m model.backtest --source agg
 | | `platform_name` | 只保留淘宝/天猫（取值在 `ScopeConfig.platforms` 核对） |
 | | `product_codes` | 按 `\|` 拆件，同码写两遍 = 2 件；关联主数据的唯一字段 |
 | | `total_amount` | 单品级优惠后金额 → **第一阶段：规范到手价** |
-| | `share_amount` | 无 ERP 时作为收入；有 ERP 时只用于核对 |
-| | `refund_status` | 无 ERP 时：=5 视为整单退款；有 ERP 时只用于核对 |
+| | `share_amount` | 子单实付，分摊到主品后计算极限到手价 |
+| | `refund_status` | =5 整笔扣回，其他状态保留 |
 | | `talent_id` / `talent_nm` / `tot_comsn_amt` | 佣金；有达人但佣金为空时按默认佣金率补 |
 | | `tm_promotion_desc` | 券名汇总（`coupon_names.csv`）；可按关键词识别平台出资部分 |
 | 产品主数据 | `product_code` | 关联订单 |
@@ -192,9 +192,9 @@ python -m model.backtest --source agg
 | ERP 明细 | `oid` | 关联订单表 |
 | | `tid` | 关联 ERP Main |
 | | `goods_id` | 天猫链接 ID：匹配达播排期；链接 → 单品 |
-| | `trade_status` | =20 或（=80 且 pay_status=1）→ **预售未付尾款，剔除** |
-| | `share_amount`（分摊后应收） | **收入**；也是**第二阶段：极限到手价**（叠加玩法券后） |
-| | `refund_amount`、`refund_num`、`num` | **净销售额 = share_amount − refund_amount**；件数按同一比例扣；`num` 用来核对拆件 |
+| | `trade_status` | 识别旧口径剔除的预售，供差异核对 |
+| | `share_amount`（分摊后应收） | 平台费分摊权重，供订单实付对账 |
+| | `refund_amount`、`refund_num`、`num` | 对账旧口径的多份购买和按比例扣退 |
 | ERP Main | `pay_status` | 按 tid 取 max，判断尾款是否付清 |
 | | `platform_cost` | 按 tid 内子单应收占比分摊 → **实际平台费率** |
 | 自播订单 | `sub_order` | = 订单表 oid，标记自播订单 |
@@ -206,8 +206,8 @@ python -m model.backtest --source agg
 ## 方法
 
 ### 1. 订单 → 单品 × 日（`preprocess.py`）
-- 合并 ERP 后剔除预售未付尾款订单。
-- 退款比例 = `refund_amount` ÷ 分摊后应收（应收为 0 时按 `refund_num ÷ num`）；净件数、净金额 = 原值 ×（1 − 退款比例）。
+- 按宽表支付日、平台、去重子单确定订单范围。
+- 每个主品编码位置计一件，状态 5 的子单全额扣回。ERP 购买份数与预售过滤的影响单独对账。
 - 订单渠道标签：自播 > 达播（李佳琦 / 二梯队达播）> 货架，与 expense 的 `channel2` 一一对应。
 - v10.1 先用完整订单编码组合匹配主赠映射表，按两栏的实际件数分别计入主品销量和赠品成本。见《使用说明》的“v10.1 赠品口径”。
 - 订单金额、实付、佣金、平台费按**零售价权重**分摊到订单内各主品；订单内赠品的成本也按同样权重分摊到主品。
@@ -222,7 +222,7 @@ python -m model.backtest --source agg
 | 阶段 | 业务含义 | 数据 |
 |---|---|---|
 | 第一阶段：**规范到手价 / RSP** | 活动级别对应的 DBAS 最低到手价 | 单元×日内，单件 `total_amount`（单品级优惠后）/ 零售价 的 10% 分位 |
-| 第二阶段：**极限到手价 / RSP** | 规范到手价叠加玩法券之后 | 单元×日内，单件 ERP `share_amount` / 零售价 的 10% 分位 |
+| 第二阶段：**极限到手价 / RSP** | 规范到手价叠加玩法券之后 | 单元×日内，单件订单 `share_amount` / 零售价 的 10% 分位 |
 
 - 取低分位而不是最小值，避免个别异常低价；当天件数少于 10 件时，用"平均值 − 该单元常见差距"近似。
 - **常态日**：该单元没有排期活动、没有达播、且不在活动前后 2 天内。基准 = 常态日的 45 天滚动中位数。
@@ -514,7 +514,7 @@ python -m model.report --out ./result/model --meridian-summary   # 另生成 Mer
 | `units_by_channel_month.csv` | 按月 × 单元 × 渠道（货架/自播/李佳琦/二梯队达播）的净件数和实付 |
 | `expense_unmatched.csv`、`live_goods_map.csv`、`num_vs_items.csv` | 关联不上的广告大单品名；达播链接 → 单品映射；件数核对示例 |
 
-## 合成数据验证结果（v2 字段表，两阶段峰值口径）
+## 历史合成数据验证结果（旧退款和预售口径）
 
 合成数据按字段表 v2 生成：16 个大单品、2025-01 至 2026-08、约 52 万淘宝订单、44 个排期活动、314 条达播排期（50 个达播活动）。刻意放入的数据问题：1.26 万单预售未付尾款、1.3 万单部分退款（订单表 refund_status 仍为 0）、重复 oid、其他平台订单、关联不上的组合名广告和达播链接。真值口径 = 扣除退款后的净件数。
 

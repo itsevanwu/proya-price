@@ -431,7 +431,7 @@ def generate(cfg: Config, seed: int = 2025, orders_scale: float = 1.0) -> dict:
     q_part = partial_units / max(nonfull_units, 1)
 
     def expected_net(xd):
-        return expected_units(xd) * (1 - refund_rate(xd["x_price"])) * (1 - q_part)
+        return expected_units(xd) * (1 - refund_rate(xd["x_price"]) + 0.25 * presale_day[None, :])
 
     net = expected_net(X)
     promo_keys = ("x_price", "x_order", "x_gift")

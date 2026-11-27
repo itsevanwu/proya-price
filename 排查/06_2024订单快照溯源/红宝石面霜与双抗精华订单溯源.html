@@ -1,0 +1,147 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2024 年订单快照溯源 · 红宝石面霜与双抗精华</title><style>
+*{box-sizing:border-box}body{margin:0;color:#182c35;background:#fafaf7;font:16px/1.75 "Noto Sans CJK SC","Microsoft Yahei",sans-serif}main{max-width:1060px;margin:auto;padding:32px clamp(16px,4vw,60px) 72px;background:white;border-top:6px solid #12655e}header{border-bottom:1px solid #bbceca;padding-bottom:14px}h1{font-size:clamp(26px,4vw,42px);line-height:1.25;margin:.4em 0}h2{font-size:25px;margin:1.9em 0 .4em;color:#124d48;border-top:1px solid #cbd8d5;padding-top:.65em}h3{font-size:19px;margin:1.3em 0 .25em}p{margin:.55em 0 .85em}a{color:#075e69;text-underline-offset:3px}nav,.src,small{font-size:14px;color:#505f67}.scroll{overflow-x:auto}table{border-collapse:collapse;margin:.7em 0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:7px 9px;border-bottom:1px solid #d9e1de;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{background:#e9f2f0;color:#214b47}details{margin:1em 0}summary{cursor:pointer;color:#175651;font-weight:bold}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f4;padding:12px;font-size:12px}li{margin:.5em 0}strong{color:#243c45}nav{margin:16px 0}nav a{margin-right:16px;display:inline-block}@media print{body{background:white}main{max-width:none;padding:0}nav{display:none}tr{break-inside:avoid}}</style></head><body><main><header><small>2026 年 11 月 26 日　／　珀莱雅淘系店铺 1</small><h1>2024 年订单快照溯源</h1><p>红宝石面霜（商品链接 630980256640）与双抗精华（613869112484）。统计单位为 ERP 支付子单，同一子单号只计一次。</p></header>
+<h2>4 月 3 日，订单在模型快照的直接来源中已经缺失</h2><p>以独立 ERP 为起点，逐笔查找子单号。先对来源表解除支付日期和平台限制，再对模型快照查遍 2024-01 至 2026-09 的全部分区。两款商品当天共有 1,299 笔、分摊应收 409,690.06 元，两次均命中 0 笔。</p>
+<div class="scroll"><table><thead><tr><th>商品</th><th>ERP 子单</th><th>分摊应收（元）</th><th>关联 ERP 主单</th><th>同时符合淘宝及非购物金等条件</th><th>直接来源命中</th><th>模型快照命中</th></tr></thead><tbody><tr><td>红宝石面霜</td><td>769</td><td>237,697.00</td><td>769</td><td>769</td><td>0</td><td>0</td></tr><tr><td>双抗精华</td><td>530</td><td>171,993.06</td><td>530</td><td>530</td><td>0</td><td>0</td></tr></tbody></table></div>
+<p>当天两款商品分别使用 3 个和 4 个平台规格 ID。回查直接来源的全部淘系订单，这 7 个 ID 均无历史记录。同一店铺其余商品按本次 ERP 条件计 37,256 笔，当天在来源表也全部缺失。前后各一天，两款商品合计又分别缺 1,506 和 1,443 笔。</p>
+<p>模型订单快照从 <code>proya_dataworks_dev.tmp_zx_1016_01</code> 直接取数，唯一筛选条件是支付日期落在 2024-01-01 至 2026-09-30。31 个核对日内，两表对样本子单逐笔命中一致。项目归档的 ERP 明细还按“同一主单下至少有一个淘系子单已进订单快照”选取，单用该明细计算匹配率会漏掉整张主单都缺失的情形。<a href="../../../price-strategy/proya-mmm-v10.1/data_agg/sql/orders_snapshot.sql">订单快照生成 SQL</a> · <a href="../../../price-strategy/proya-mmm-v10.1/data_agg/sql/erp_snapshot.sql">项目 ERP 快照生成 SQL</a></p>
+<h2>7 月 22 日前后，覆盖按商品规格陆续扩大</h2><p>双抗精华最早在 7 月 20 日命中。30ml 的商家规格编码 PLYSKJH330 保持一致，旧平台规格 5420217754335 当天 0/8，新规格 5687241819587 为 218/218。7 月 22 日，该链接 4 个规格仅 30ml 入表，红宝石面霜仍为 0/557。店内其余商品有快照订单的不同平台规格 ID 数，在 7 月 21、22、23 日从 11 增至 26、43。</p>
+<h2>8 月 23 日，同一商家编码下的新旧规格出现两种结果</h2><p>红宝石面霜三种商家编码和 ERP 规格描述均延续，旧平台 ID 的支付记录最后出现在 17 时，新 ID 首次出现在 17 至 18 时。旧 ID 共 383 笔，全部缺失；新 ID 共 522 笔，全部命中。双抗精华三个切换规格同样是旧 ID 0/156、新 ID 187/187，沿用 7 月新 ID 的 30ml 为 294/294。</p>
+<div class="scroll"><table><thead><tr><th>商品</th><th>商家规格编码</th><th>ERP 规格</th><th>旧平台 ID</th><th>旧 ID 命中 / ERP</th><th>当日新见或沿用的平台 ID¹</th><th>对应命中 / ERP</th></tr></thead><tbody><tr><td>红宝石面霜</td><td>PLYHBSMSQR3</td><td>50g · 混合偏干性肤质</td><td>5429403996482</td><td>0 / 186</td><td>5555304237535</td><td>239 / 239</td></tr><tr><td>红宝石面霜</td><td>PLYHBSMSQY2</td><td>50g · 油性肤质</td><td>5429403996481</td><td>0 / 110</td><td>5555304237534</td><td>180 / 180</td></tr><tr><td>红宝石面霜</td><td>PLYHBSMSZR2</td><td>50g · 干性肤质</td><td>5429403996483</td><td>0 / 87</td><td>5555304237536</td><td>103 / 103</td></tr><tr><td>双抗精华</td><td>PLYSKJH3100</td><td>100ml · 基本款</td><td>5687241819586</td><td>0 / 11</td><td>5555312457183</td><td>18 / 18</td></tr><tr><td>双抗精华</td><td>PLYSKJH330</td><td>30ml · 基本款</td><td>沿用 7 月 20 日 ID</td><td>—</td><td>5687241819587</td><td>294 / 294</td></tr><tr><td>双抗精华</td><td>PLYSKJH350</td><td>50ml · 基本款</td><td>5582118963077</td><td>0 / 124</td><td>5555312457181</td><td>156 / 156</td></tr><tr><td>双抗精华</td><td>PLYSKJH50LH</td><td>50g · 基本款</td><td>5543663340225</td><td>0 / 21</td><td>5555312457182</td><td>13 / 13</td></tr></tbody></table></div>
+<small>¹ 此处按 ERP 首次观测到的支付记录标记切换时点，实际商品编辑时间需以平台操作历史为准。</small>
+<p>8 月 24–29 日，两款合计 12,012/12,012 笔子单命中。其他商品在 8 月 24 日仅命中 6,179/25,837 笔（23.9%），全店覆盖仍有缺口。另按“支付日 × 商品链接 × 平台规格 ID”对 7 月 21–23 日、8 月 22–24 日的店内其他商品分组，每一组也都是全部命中或全部缺失，部分命中组数为 0。</p>
+<h2>关键日期和前后七天</h2><p>每格为快照命中子单 / 同口径 ERP 子单；期间比例按子单数加权。</p>
+<div class="scroll"><table><thead><tr><th>支付日</th><th>红宝石面霜</th><th>双抗精华</th></tr></thead><tbody><tr><td>2024-04-03</td><td>0 / 769（0.0%）</td><td>0 / 530（0.0%）</td></tr><tr><td>2024-07-19</td><td>0 / 1,039（0.0%）</td><td>0 / 799（0.0%）</td></tr><tr><td>2024-07-20</td><td>0 / 495（0.0%）</td><td>218 / 484（45.0%）</td></tr><tr><td>2024-07-21</td><td>0 / 567（0.0%）</td><td>243 / 485（50.1%）</td></tr><tr><td>2024-07-22</td><td>0 / 557（0.0%）</td><td>211 / 481（43.9%）</td></tr><tr><td>2024-07-23</td><td>0 / 502（0.0%）</td><td>208 / 489（42.5%）</td></tr><tr><td>2024-08-22</td><td>0 / 1,015（0.0%）</td><td>458 / 906（50.6%）</td></tr><tr><td>2024-08-23</td><td>522 / 905（57.7%）</td><td>481 / 637（75.5%）</td></tr><tr><td>2024-08-24</td><td>1,188 / 1,188（100.0%）</td><td>841 / 841（100.0%）</td></tr></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>支付期间</th><th>红宝石面霜</th><th>双抗精华</th></tr></thead><tbody><tr><td>07-15 至 07-21</td><td>0 / 6,554（0.0%）</td><td>461 / 5,081（9.1%）</td></tr><tr><td>07-22 至 07-28</td><td>0 / 5,820（0.0%）</td><td>1,833 / 4,471（41.0%）</td></tr><tr><td>08-16 至 08-22</td><td>0 / 4,959（0.0%）</td><td>2,488 / 4,738（52.5%）</td></tr><tr><td>08-23 至 08-29</td><td>7,280 / 7,663（95.0%）</td><td>5,735 / 5,891（97.4%）</td></tr></tbody></table></div>
+<h2>对模型的影响与根因的核实范围</h2><p>31 个核对日中，两款商品合计 49,425 笔符合口径的 ERP 子单，覆盖 21 个平台规格 ID。以 ID 查询直接来源的全部淘系记录后，出现过的 7 个 ID 对应样本 17,797 笔，逐笔都在订单快照中；其余 14 个 ID 对应 31,628 笔，逐笔都缺失。模型会把这些历史缺行折成低销量，尤其容易放大规格切换前后的增长。</p>
+<p>目前能定位到直接来源表或更早的输入。11 月 16 日的交接记录确认该表曾为扩入 2024 年全量重跑。可查的渠道 SQL 中，淘宝、关联主单、剔除购物金等条件在七个重点日对这两款合格子单全部通过。该渠道 SQL 的用途是标记自播、达播和货架；实际写入临时表的全量 SQL 及当时的规格映射版本仍待核验。已有记录不足以判断是历史订单底表本身缺行，还是规格关联或后续选单丢行，也不足以把 7 月 22 日和 8 月 23 日写成 SQL 发布日期。<a href="https://applink.feishu.cn/client/chat/open?openChatId=oc_469f4feac5ca410ba9084639c22d2936&amp;position=110">全量重跑记录</a> · <a href="https://applink.feishu.cn/client/chat/open?openChatId=oc_469f4feac5ca410ba9084639c22d2936&amp;position=72">渠道 SQL 原文</a></p>
+<p>核实物理原因时，可在 11 月 16 日的生产 SQL 中沿同一批子单逐层计数，先查初始订单底表，再查平台规格关联前后与最终选单。优先使用 8 月 23 日 PLYHBSMSQR3 的 186 笔旧 ID 和 239 笔新 ID 作成对对照；回补后用 4 月 3 日的 1,299 笔核验，并按实际主品、赠品、退款规则分别复算入模净件。</p>
+<h2>复核明细与查询口径</h2><p>ERP 使用 <code>proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d</code> 的 20261121 分区。原 20261116 分区当前不存在，ERP 与模型快照相差 5 天。取店铺 1、品牌珀莱雅、平台淘宝或天猫；按店铺和非空子单号取最新记录，保留状态不属于 20、80，分摊应收和数量均为正、退款金额为零（含空值）的子单。店内其他商品沿用上述条件，未另行排除购物金。原综合报告中 4 月 3 日的 38,704 笔采用非购物金、未限定零退款及正件数的范围。此处金额为 ERP 分摊应收，件数及订单量不互换。</p>
+<details><summary>31 个核对日 · 逐日订单覆盖</summary><div class="scroll"><table><thead><tr><th>支付日</th><th>红宝石面霜</th><th>双抗精华</th><th>店内其他商品</th></tr></thead><tbody><tr><td>2024-04-02</td><td>0 / 902（0.0%）</td><td>0 / 604（0.0%）</td><td>1 / 29,535（0.0%）</td></tr><tr><td>2024-04-03</td><td>0 / 769（0.0%）</td><td>0 / 530（0.0%）</td><td>0 / 37,256（0.0%）</td></tr><tr><td>2024-04-04</td><td>0 / 878（0.0%）</td><td>0 / 565（0.0%）</td><td>2 / 38,911（0.0%）</td></tr><tr><td>2024-07-15</td><td>0 / 1,071（0.0%）</td><td>0 / 769（0.0%）</td><td>64 / 20,089（0.3%）</td></tr><tr><td>2024-07-16</td><td>0 / 1,235（0.0%）</td><td>0 / 909（0.0%）</td><td>75 / 24,902（0.3%）</td></tr><tr><td>2024-07-17</td><td>0 / 1,152（0.0%）</td><td>0 / 855（0.0%）</td><td>74 / 23,255（0.3%）</td></tr><tr><td>2024-07-18</td><td>0 / 995（0.0%）</td><td>0 / 780（0.0%）</td><td>79 / 22,700（0.3%）</td></tr><tr><td>2024-07-19</td><td>0 / 1,039（0.0%）</td><td>0 / 799（0.0%）</td><td>855 / 23,525（3.6%）</td></tr><tr><td>2024-07-20</td><td>0 / 495（0.0%）</td><td>218 / 484（45.0%）</td><td>537 / 20,043（2.7%）</td></tr><tr><td>2024-07-21</td><td>0 / 567（0.0%）</td><td>243 / 485（50.1%）</td><td>409 / 18,518（2.2%）</td></tr><tr><td>2024-07-22</td><td>0 / 557（0.0%）</td><td>211 / 481（43.9%）</td><td>876 / 27,766（3.2%）</td></tr><tr><td>2024-07-23</td><td>0 / 502（0.0%）</td><td>208 / 489（42.5%）</td><td>1,992 / 24,699（8.1%）</td></tr><tr><td>2024-07-24</td><td>0 / 455（0.0%）</td><td>207 / 468（44.2%）</td><td>1,870 / 18,398（10.2%）</td></tr><tr><td>2024-07-25</td><td>0 / 955（0.0%）</td><td>213 / 612（34.8%）</td><td>2,280 / 19,270（11.8%）</td></tr><tr><td>2024-07-26</td><td>0 / 607（0.0%）</td><td>153 / 395（38.7%）</td><td>1,452 / 15,759（9.2%）</td></tr><tr><td>2024-07-27</td><td>0 / 1,319（0.0%）</td><td>421 / 1,004（41.9%）</td><td>2,896 / 24,425（11.9%）</td></tr><tr><td>2024-07-28</td><td>0 / 1,425（0.0%）</td><td>420 / 1,022（41.1%）</td><td>3,441 / 32,215（10.7%）</td></tr><tr><td>2024-08-16</td><td>0 / 440（0.0%）</td><td>297 / 518（57.3%）</td><td>2,238 / 21,575（10.4%）</td></tr><tr><td>2024-08-17</td><td>0 / 431（0.0%）</td><td>276 / 453（60.9%）</td><td>2,260 / 21,066（10.7%）</td></tr><tr><td>2024-08-18</td><td>0 / 459（0.0%）</td><td>272 / 481（56.5%）</td><td>2,510 / 22,869（11.0%）</td></tr><tr><td>2024-08-19</td><td>0 / 615（0.0%）</td><td>305 / 600（50.8%）</td><td>3,331 / 31,685（10.5%）</td></tr><tr><td>2024-08-20</td><td>0 / 869（0.0%）</td><td>422 / 850（49.6%）</td><td>3,895 / 31,126（12.5%）</td></tr><tr><td>2024-08-21</td><td>0 / 1,130（0.0%）</td><td>458 / 930（49.2%）</td><td>3,474 / 31,603（11.0%）</td></tr><tr><td>2024-08-22</td><td>0 / 1,015（0.0%）</td><td>458 / 906（50.6%）</td><td>3,388 / 25,518（13.3%）</td></tr><tr><td>2024-08-23</td><td>522 / 905（57.7%）</td><td>481 / 637（75.5%）</td><td>4,104 / 24,623（16.7%）</td></tr><tr><td>2024-08-24</td><td>1,188 / 1,188（100.0%）</td><td>841 / 841（100.0%）</td><td>6,179 / 25,837（23.9%）</td></tr><tr><td>2024-08-25</td><td>1,193 / 1,193（100.0%）</td><td>898 / 898（100.0%）</td><td>6,709 / 26,381（25.4%）</td></tr><tr><td>2024-08-26</td><td>1,162 / 1,162（100.0%）</td><td>947 / 947（100.0%）</td><td>6,515 / 28,299（23.0%）</td></tr><tr><td>2024-08-27</td><td>1,168 / 1,168（100.0%）</td><td>971 / 971（100.0%）</td><td>6,769 / 30,251（22.4%）</td></tr><tr><td>2024-08-28</td><td>994 / 994（100.0%）</td><td>797 / 797（100.0%）</td><td>6,209 / 26,349（23.6%）</td></tr><tr><td>2024-08-29</td><td>1,053 / 1,053（100.0%）</td><td>800 / 800（100.0%）</td><td>6,048 / 24,476（24.7%）</td></tr></tbody></table></div></details>
+<details><summary>21 个平台规格 · 直接来源表淘系全历史</summary><div class="scroll"><table><thead><tr><th>商品</th><th>平台规格 ID</th><th>在来源表中的最早支付日</th><th>最晚支付日</th><th>来源表行数</th></tr></thead><tbody><tr><td>双抗精华</td><td>5292838972581</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5420217754334</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5420217754335</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5420217754336</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5543663340225</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5555312457181</td><td>2024-08-23</td><td>2025-02-04</td><td>145859</td></tr><tr><td>双抗精华</td><td>5555312457182</td><td>2024-08-23</td><td>2025-02-04</td><td>7521</td></tr><tr><td>双抗精华</td><td>5555312457183</td><td>2024-08-23</td><td>2025-03-18</td><td>26941</td></tr><tr><td>双抗精华</td><td>5582118963076</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5582118963077</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5687241819586</td><td>—</td><td>—</td><td>0</td></tr><tr><td>双抗精华</td><td>5687241819587</td><td>2024-07-20</td><td>2025-02-15</td><td>294115</td></tr><tr><td>红宝石面霜</td><td>5429403996481</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5429403996482</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5429403996483</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5465909127483</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5465909127484</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5465909127485</td><td>—</td><td>—</td><td>0</td></tr><tr><td>红宝石面霜</td><td>5555304237534</td><td>2024-08-23</td><td>2025-02-05</td><td>108104</td></tr><tr><td>红宝石面霜</td><td>5555304237535</td><td>2024-08-23</td><td>2025-02-05</td><td>374924</td></tr><tr><td>红宝石面霜</td><td>5555304237536</td><td>2024-08-23</td><td>2025-02-05</td><td>124727</td></tr></tbody></table></div></details>
+<details><summary>七个重点日 · 常见 ERP 筛选条件</summary><div class="scroll"><table><thead><tr><th>日期</th><th>商品</th><th>ERP 子单</th><th>淘宝</th><th>关联主单</th><th>非购物金</th><th>同时通过</th></tr></thead><tbody><tr><td>2024-04-03</td><td>双抗精华</td><td>530</td><td>530</td><td>530</td><td>530</td><td>530</td></tr><tr><td>2024-04-03</td><td>红宝石面霜</td><td>769</td><td>769</td><td>769</td><td>769</td><td>769</td></tr><tr><td>2024-07-19</td><td>双抗精华</td><td>799</td><td>799</td><td>799</td><td>799</td><td>799</td></tr><tr><td>2024-07-19</td><td>红宝石面霜</td><td>1039</td><td>1039</td><td>1039</td><td>1039</td><td>1039</td></tr><tr><td>2024-07-20</td><td>双抗精华</td><td>484</td><td>484</td><td>484</td><td>484</td><td>484</td></tr><tr><td>2024-07-20</td><td>红宝石面霜</td><td>495</td><td>495</td><td>495</td><td>495</td><td>495</td></tr><tr><td>2024-07-22</td><td>双抗精华</td><td>481</td><td>481</td><td>481</td><td>481</td><td>481</td></tr><tr><td>2024-07-22</td><td>红宝石面霜</td><td>557</td><td>557</td><td>557</td><td>557</td><td>557</td></tr><tr><td>2024-08-22</td><td>双抗精华</td><td>906</td><td>906</td><td>906</td><td>906</td><td>906</td></tr><tr><td>2024-08-22</td><td>红宝石面霜</td><td>1015</td><td>1015</td><td>1015</td><td>1015</td><td>1015</td></tr><tr><td>2024-08-23</td><td>双抗精华</td><td>637</td><td>637</td><td>637</td><td>637</td><td>637</td></tr><tr><td>2024-08-23</td><td>红宝石面霜</td><td>905</td><td>905</td><td>905</td><td>905</td><td>905</td></tr><tr><td>2024-08-24</td><td>双抗精华</td><td>841</td><td>841</td><td>841</td><td>841</td><td>841</td></tr><tr><td>2024-08-24</td><td>红宝石面霜</td><td>1188</td><td>1188</td><td>1188</td><td>1188</td><td>1188</td></tr></tbody></table></div></details>
+<details><summary>六个断点附近支付日 · 同一商品链接与规格的逐组覆盖</summary><div class="scroll"><table><thead><tr><th>支付日</th><th>商品范围</th><th>组内命中</th><th>链接 × 规格组数</th><th>ERP 子单</th><th>命中子单</th></tr></thead><tbody><tr><td>2024-07-21</td><td>店内其他商品</td><td>全部</td><td>11</td><td>409</td><td>409</td></tr><tr><td>2024-07-21</td><td>店内其他商品</td><td>零</td><td>269</td><td>18109</td><td>0</td></tr><tr><td>2024-07-21</td><td>两款商品</td><td>全部</td><td>1</td><td>243</td><td>243</td></tr><tr><td>2024-07-21</td><td>两款商品</td><td>零</td><td>6</td><td>809</td><td>0</td></tr><tr><td>2024-07-22</td><td>店内其他商品</td><td>全部</td><td>26</td><td>876</td><td>876</td></tr><tr><td>2024-07-22</td><td>店内其他商品</td><td>零</td><td>308</td><td>26890</td><td>0</td></tr><tr><td>2024-07-22</td><td>两款商品</td><td>全部</td><td>1</td><td>211</td><td>211</td></tr><tr><td>2024-07-22</td><td>两款商品</td><td>零</td><td>6</td><td>827</td><td>0</td></tr><tr><td>2024-07-23</td><td>店内其他商品</td><td>全部</td><td>43</td><td>1992</td><td>1992</td></tr><tr><td>2024-07-23</td><td>店内其他商品</td><td>零</td><td>297</td><td>22707</td><td>0</td></tr><tr><td>2024-07-23</td><td>两款商品</td><td>全部</td><td>1</td><td>208</td><td>208</td></tr><tr><td>2024-07-23</td><td>两款商品</td><td>零</td><td>6</td><td>783</td><td>0</td></tr><tr><td>2024-08-22</td><td>店内其他商品</td><td>全部</td><td>45</td><td>3388</td><td>3388</td></tr><tr><td>2024-08-22</td><td>店内其他商品</td><td>零</td><td>278</td><td>22130</td><td>0</td></tr><tr><td>2024-08-22</td><td>两款商品</td><td>全部</td><td>1</td><td>458</td><td>458</td></tr><tr><td>2024-08-22</td><td>两款商品</td><td>零</td><td>6</td><td>1463</td><td>0</td></tr><tr><td>2024-08-23</td><td>店内其他商品</td><td>全部</td><td>94</td><td>4104</td><td>4104</td></tr><tr><td>2024-08-23</td><td>店内其他商品</td><td>零</td><td>310</td><td>20519</td><td>0</td></tr><tr><td>2024-08-23</td><td>两款商品</td><td>全部</td><td>7</td><td>1003</td><td>1003</td></tr><tr><td>2024-08-23</td><td>两款商品</td><td>零</td><td>6</td><td>539</td><td>0</td></tr><tr><td>2024-08-24</td><td>店内其他商品</td><td>全部</td><td>102</td><td>6179</td><td>6179</td></tr><tr><td>2024-08-24</td><td>店内其他商品</td><td>零</td><td>205</td><td>19658</td><td>0</td></tr><tr><td>2024-08-24</td><td>两款商品</td><td>全部</td><td>7</td><td>2029</td><td>2029</td></tr></tbody></table></div></details>
+<details><summary>SQL · ERP 子单全链路核对</summary><pre>WITH raw AS (
+ SELECT substr(pay_time,1,10) dt,cast(oid as string) oid,cast(goods_id as string) gid,cast(spec_id as string) spec,
+ trade_status,cast(share_amount as double) amt,cast(refund_amount as double) ref,cast(num as double) qty,
+ row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND shop_no=&#x27;1&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+ AND (substr(pay_time,1,10) BETWEEN &#x27;2024-04-02&#x27; AND &#x27;2024-04-04&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-07-15&#x27; AND &#x27;2024-07-28&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-08-16&#x27; AND &#x27;2024-08-29&#x27;)
+), e AS (SELECT * FROM raw WHERE rn=1 AND trade_status NOT IN (20,80) AND amt&gt;0 AND coalesce(ref,0)=0 AND qty&gt;0),
+refs AS (
+ SELECT &#x27;src&#x27; kind,oid,substr(pay_time,1,10) dt,platform_name pf,product_codes codes FROM proya_dataworks_dev.tmp_zx_1016_01
+ UNION ALL SELECT &#x27;snap&#x27;,oid,substr(pay_time,1,10),platform_name,product_codes FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2026-09&#x27;
+ UNION ALL SELECT &#x27;erp_slim&#x27;,oid,substr(pay_time,1,10),&#x27;淘宝&#x27;,cast(null as string) FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE pm IN (&#x27;2024-04&#x27;,&#x27;2024-07&#x27;,&#x27;2024-08&#x27;)
+), per_oid AS (
+ SELECT e.dt,e.oid,e.gid,e.spec,e.amt,e.qty,
+ max(case when r.kind=&#x27;src&#x27; then 1 else 0 end) any_src,
+ max(case when r.kind=&#x27;src&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) then 1 else 0 end) src,
+ max(case when r.kind=&#x27;snap&#x27; then 1 else 0 end) any_snap,
+ max(case when r.kind=&#x27;snap&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) then 1 else 0 end) snap,
+ max(case when r.kind=&#x27;snap&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) and length(trim(r.codes))&gt;0 then 1 else 0 end) codes_ok,
+ max(case when r.kind=&#x27;erp_slim&#x27; and r.dt=e.dt then 1 else 0 end) slim
+ FROM e LEFT JOIN refs r ON e.oid=r.oid GROUP BY e.dt,e.oid,e.gid,e.spec,e.amt,e.qty
+)
+SELECT dt,case when gid in (&#x27;630980256640&#x27;,&#x27;613869112484&#x27;) then gid else &#x27;others&#x27; end link,
+count(*) erp_n,round(sum(amt),2) erp_amount,round(sum(qty),0) erp_qty,sum(any_src) source_any,sum(src) source_ok,sum(any_snap) snap_any,sum(snap) snap_ok,sum(codes_ok) codes_ok,sum(slim) erp_slim,
+sum(abs(src-snap)) source_snap_disagree,round(sum(case when snap=1 then amt else 0 end),2) matched_amount,
+count(distinct spec) spec_n,count(distinct case when snap=1 then spec end) matched_spec_n
+FROM per_oid GROUP BY dt,case when gid in (&#x27;630980256640&#x27;,&#x27;613869112484&#x27;) then gid else &#x27;others&#x27; end ORDER BY dt,link LIMIT 100;
+</pre></details>
+<details><summary>SQL · 商家编码与平台 ID</summary><pre>WITH raw AS (
+ SELECT substr(pay_time,1,10) dt,cast(oid as string) oid,cast(goods_id as string) gid,cast(spec_id as string) spec,spec_no,spec_name,substr(pay_time,12,2) hr,
+ trade_status,cast(share_amount as double) amt,cast(refund_amount as double) ref,cast(num as double) qty,
+ row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND shop_no=&#x27;1&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+ AND (substr(pay_time,1,10) BETWEEN &#x27;2024-04-02&#x27; AND &#x27;2024-04-04&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-07-15&#x27; AND &#x27;2024-07-28&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-08-16&#x27; AND &#x27;2024-08-29&#x27;)
+), e AS (SELECT * FROM raw WHERE gid in (&#x27;630980256640&#x27;,&#x27;613869112484&#x27;) and rn=1 AND trade_status NOT IN (20,80) AND amt&gt;0 AND coalesce(ref,0)=0 AND qty&gt;0),
+refs AS (
+ SELECT &#x27;src&#x27; kind,oid,substr(pay_time,1,10) dt,platform_name pf,product_codes codes FROM proya_dataworks_dev.tmp_zx_1016_01
+ UNION ALL SELECT &#x27;snap&#x27;,oid,substr(pay_time,1,10),platform_name,product_codes FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2026-09&#x27;
+ UNION ALL SELECT &#x27;erp_slim&#x27;,oid,substr(pay_time,1,10),&#x27;淘宝&#x27;,cast(null as string) FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE pm IN (&#x27;2024-04&#x27;,&#x27;2024-07&#x27;,&#x27;2024-08&#x27;)
+),
+m AS (
+ SELECT e.dt,e.oid,e.gid,e.spec,e.spec_no,e.spec_name,e.hr,e.amt,max(case when r.kind=&#x27;src&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) then 1 else 0 end) hit
+ FROM e LEFT JOIN refs r ON e.oid=r.oid GROUP BY e.dt,e.oid,e.gid,e.spec,e.spec_no,e.spec_name,e.hr,e.amt
+)
+SELECT dt,gid,coalesce(spec,&#x27;[NULL]&#x27;) spec,coalesce(spec_no,&#x27;[NULL]&#x27;) merchant_spec,coalesce(spec_name,&#x27;[NULL]&#x27;) sku_name,count(*) erp_n,sum(hit) hit,min(hr) first_hr,max(hr) last_hr
+FROM m GROUP BY dt,gid,coalesce(spec,&#x27;[NULL]&#x27;),coalesce(spec_no,&#x27;[NULL]&#x27;),coalesce(spec_name,&#x27;[NULL]&#x27;)
+ORDER BY dt,gid,spec LIMIT 10000;</pre></details>
+<details><summary>SQL · 平台规格历史出现区间</summary><pre>WITH e AS (
+ SELECT distinct goods_id,spec_id FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND shop_no=&#x27;1&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;)
+ AND goods_id IN (&#x27;613869112484&#x27;,&#x27;630980256640&#x27;) AND substr(pay_time,1,10) IN (&#x27;2024-04-03&#x27;,&#x27;2024-07-19&#x27;,&#x27;2024-07-20&#x27;,&#x27;2024-07-22&#x27;,&#x27;2024-08-22&#x27;,&#x27;2024-08-23&#x27;,&#x27;2024-08-24&#x27;)
+), s AS (
+ SELECT spec_id,min(substr(pay_time,1,10)) first_dt,max(substr(pay_time,1,10)) last_dt,count(*) total,
+ count(distinct product_codes) combos,sum(case when length(trim(product_codes))&gt;0 then 1 else 0 end) coded
+ FROM proya_dataworks_dev.tmp_zx_1016_01 WHERE platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;)
+ GROUP BY spec_id
+)
+SELECT e.goods_id,e.spec_id,s.first_dt,s.last_dt,coalesce(s.total,0) src_n,coalesce(s.combos,0) combos,coalesce(s.coded,0) coded
+FROM e LEFT JOIN s ON e.spec_id=s.spec_id ORDER BY e.goods_id,e.spec_id LIMIT 200;
+</pre></details>
+<details><summary>SQL · ERP 主单、平台与购物金条件</summary><pre>WITH e0 AS (
+ SELECT substr(pay_time,1,10) dt,oid,tid,platform_name,goods_id,trade_status,share_amount,refund_amount,num,
+ row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; and shop_no=&#x27;1&#x27; and brand=&#x27;珀莱雅&#x27; and platform_name in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;)
+ and goods_id in (&#x27;630980256640&#x27;,&#x27;613869112484&#x27;) and oid is not null and substr(pay_time,1,10) in
+ (&#x27;2024-04-03&#x27;,&#x27;2024-07-19&#x27;,&#x27;2024-07-20&#x27;,&#x27;2024-07-22&#x27;,&#x27;2024-08-22&#x27;,&#x27;2024-08-23&#x27;,&#x27;2024-08-24&#x27;)
+), e AS (
+ SELECT * from e0 WHERE rn=1 and trade_status not in (20,80) and share_amount&gt;0 and coalesce(refund_amount,0)=0 and num&gt;0
+), t AS (
+ SELECT distinct tid from proya_dataworks.dwd_multi_multi_erp_ys_trade_s_d where ds=&#x27;20261121&#x27;
+), g AS (
+ SELECT distinct goods_id from proya_dataworks.dim_multi_tmall_gwj_s where brand=&#x27;珀莱雅&#x27;
+)
+SELECT e.dt,e.goods_id,count(*) erp_n,
+sum(case when e.platform_name=&#x27;淘宝&#x27; then 1 else 0 end) taobao_n,
+sum(case when t.tid is not null then 1 else 0 end) trade_n,
+sum(case when g.goods_id is null then 1 else 0 end) nonwallet_n,
+sum(case when e.platform_name=&#x27;淘宝&#x27; and t.tid is not null and g.goods_id is null then 1 else 0 end) all_ok
+from e left join t on e.tid=t.tid left join g on e.goods_id=g.goods_id group by e.dt,e.goods_id order by e.dt,e.goods_id limit 100;
+</pre></details>
+<details><summary>SQL · 店内其他商品按链接与规格分组</summary><pre>WITH raw AS (
+ SELECT substr(pay_time,1,10) dt,cast(oid as string) oid,cast(goods_id as string) gid,cast(spec_id as string) spec,
+ trade_status,cast(share_amount as double) amt,cast(refund_amount as double) ref,cast(num as double) qty,
+ row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND shop_no=&#x27;1&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+ AND (substr(pay_time,1,10) BETWEEN &#x27;2024-04-02&#x27; AND &#x27;2024-04-04&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-07-15&#x27; AND &#x27;2024-07-28&#x27;
+ OR substr(pay_time,1,10) BETWEEN &#x27;2024-08-16&#x27; AND &#x27;2024-08-29&#x27;)
+), e AS (SELECT * FROM raw WHERE rn=1 AND trade_status NOT IN (20,80) AND amt&gt;0 AND coalesce(ref,0)=0 AND qty&gt;0),
+refs AS (
+ SELECT &#x27;src&#x27; kind,oid,substr(pay_time,1,10) dt,platform_name pf,product_codes codes FROM proya_dataworks_dev.tmp_zx_1016_01
+ UNION ALL SELECT &#x27;snap&#x27;,oid,substr(pay_time,1,10),platform_name,product_codes FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2026-09&#x27;
+ UNION ALL SELECT &#x27;erp_slim&#x27;,oid,substr(pay_time,1,10),&#x27;淘宝&#x27;,cast(null as string) FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE pm IN (&#x27;2024-04&#x27;,&#x27;2024-07&#x27;,&#x27;2024-08&#x27;)
+), per_oid AS (
+ SELECT e.dt,e.oid,e.gid,e.spec,e.amt,e.qty,
+ max(case when r.kind=&#x27;src&#x27; then 1 else 0 end) any_src,
+ max(case when r.kind=&#x27;src&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) then 1 else 0 end) src,
+ max(case when r.kind=&#x27;snap&#x27; then 1 else 0 end) any_snap,
+ max(case when r.kind=&#x27;snap&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) then 1 else 0 end) snap,
+ max(case when r.kind=&#x27;snap&#x27; and r.dt=e.dt and r.pf in (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) and length(trim(r.codes))&gt;0 then 1 else 0 end) codes_ok,
+ max(case when r.kind=&#x27;erp_slim&#x27; and r.dt=e.dt then 1 else 0 end) slim
+ FROM e LEFT JOIN refs r ON e.oid=r.oid GROUP BY e.dt,e.oid,e.gid,e.spec,e.amt,e.qty
+)
+, daily AS (
+ SELECT dt,gid,spec,count(*) n,sum(snap) hit FROM per_oid
+ WHERE dt in (&#x27;2024-07-21&#x27;,&#x27;2024-07-22&#x27;,&#x27;2024-07-23&#x27;,&#x27;2024-08-22&#x27;,&#x27;2024-08-23&#x27;,&#x27;2024-08-24&#x27;)
+ GROUP BY dt,gid,spec
+), flags AS (
+ SELECT dt,gid,spec,n,hit,
+ CASE WHEN hit=0 THEN &#x27;none&#x27; WHEN hit=n THEN &#x27;all&#x27; ELSE &#x27;partial&#x27; END coverage
+ FROM daily
+)
+SELECT dt,case when gid in (&#x27;613869112484&#x27;,&#x27;630980256640&#x27;) then &#x27;target&#x27; else &#x27;others&#x27; end link_scope,
+coverage,count(*) link_specs,sum(n) erp_n,sum(hit) matched_n
+FROM flags GROUP BY dt,case when gid in (&#x27;613869112484&#x27;,&#x27;630980256640&#x27;) then &#x27;target&#x27; else &#x27;others&#x27; end,coverage
+ORDER BY dt,link_scope,coverage LIMIT 100;
+</pre></details>
+<p><a href="../05_%E5%85%A8%E9%A1%B9%E7%9B%AE%E6%95%B0%E6%8D%AE%E6%8E%92%E6%9F%A5/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E6%A8%A1%E5%9E%8B%E6%95%B0%E6%8D%AE%E6%8E%92%E6%9F%A5.html">综合数据排查</a> · <a href="../../runs/rolling_optimization_combined_t4/report.html">本次模型原报告</a></p></main></body></html>

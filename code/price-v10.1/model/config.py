@@ -6,9 +6,10 @@ from typing import Literal
 
 from .runtime import RuntimeConfig
 
-AGG_DATA_DIR = "./input/data_agg"
+AGG_DATA_DIR = "./input/data_agg_v2"
+LEGACY_AGG_DATA_DIR = "./input/data_agg"
 RAW_DATA_DIR = "./input/data_raw"
-INPUT_CHECKS_DIR = "./input/out_checks"
+INPUT_CHECKS_DIR = "./input/out_checks_v2"
 MODEL_RESULT_DIR = "./result/model"
 BACKTEST_RESULT_DIR = "./result/backtest"
 
@@ -122,7 +123,7 @@ class FeatureConfig:
     # 折扣力度口径：
     #   "peak"（默认，业务口径）：两阶段峰值
     #       第一阶段 规范到手价/RSP = 单品级优惠后价格（订单表 total_amount）/ 零售价 的低分位
-    #       第二阶段 极限到手价/RSP = 叠加玩法券、满减后价格（ERP share_amount）/ 零售价 的低分位
+    #       第二阶段 极限到手价/RSP = 叠加玩法券、满减后价格（订单 share_amount）/ 零售价 的低分位
     #       x_price = 规范到手价的超额降幅；x_order = 玩法券叠加深度（规范 − 极限）的超额部分
     #   "mean"：当天平均成交价（买得多、没领券的人也算进去）
     # 利润始终按平均实收计算，与口径无关

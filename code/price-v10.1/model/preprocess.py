@@ -2,15 +2,11 @@
 
 关键处理
 1. 只保留淘宝/天猫订单；淘宝重复 oid 只算一次，优惠描述合并。
-2. 有 ERP 明细时按 oid 合并（goods_id、num、退款金额、trade_status），有 ERP Main 时按 tid 合并（pay_status、platform_cost）：
-   - 剔除预售未付尾款：trade_status=20，或 trade_status=80 且 pay_status=1（按 tid 取 max）
-   - 收入用 ERP 的 share_amount（分摊后应收）；净收入 = share_amount − refund_amount，
-     件数按同一比例扣（部分退款）；没有 ERP 时用订单表 share_amount，refund_status=5 整单扣除
-   - 平台费：platform_cost 按 tid 内各子单应收占比分摊到子单
+2. 实付取订单 share_amount，退款状态 5 整笔扣回。ERP 提供链接和平台费，以及旧口径对账。
 3. 订单渠道标签：自播（oid 在 self live 的 sub_order 中）> 达播（goods_id + 支付日匹配达播排期）> 货架。
-4. product_codes 按 | 拆出每份的商品（同码写两遍 = 每份 2 件），关联主数据。
+4. product_codes 按 | 拆出订单商品（重复位置逐件计数），关联主数据。
 5. 完整组合命中机制表时按主赠两栏拆件；未命中时按 product_type（正装/套装 → 主品；赠品/小样/中样/物料 → 赠品）或 70 开头编码。
-6. 主品件数、零售价合计和主品成本按 ERP 购买份数展开。订单金额和赠品成本按零售价权重分摊一次。
+6. 主品件数、零售价合计和主品成本按主品编码位置计算。订单金额和赠品成本按零售价权重分摊一次。
 """
 from __future__ import annotations
 
@@ -59,35 +55,36 @@ def _filter_erp(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 
 def merge_erp(o: pd.DataFrame, erp_d: pd.DataFrame | None, erp_m: pd.DataFrame | None,
               cfg: Config, log: dict) -> pd.DataFrame:
-    """合并 ERP；剔除预售未付尾款；计算退款比例和平台费。"""
+    """使用订单实付和退款状态；ERP 提供链接、平台费及独立对账。"""
     o = o.copy()
     status5 = o["refund_status"].fillna(0).astype(int).eq(5)
     o["has_erp"] = False
     o["pfee"] = np.nan
     o["paid_src"] = o["share_amount"]
+    o["refund_frac"] = status5.astype(float)
+    log["order_refunds"] = int(status5.sum())
+    log["missing_order_paid"] = int(o["paid_src"].isna().sum())
     if erp_d is None:
         log["erp_detail"] = "无"
-        o["refund_frac"] = status5.astype(float)
         o["goods_id"] = pd.NA
         o["num"] = np.nan
         return o
     d = _filter_erp(erp_d, cfg)
     log["erp_detail_dup_oid"] = int(d.duplicated("oid").sum())
-    d = d.drop_duplicates("oid")
+    d = d.sort_values("tid", kind="stable").drop_duplicates("oid")
     cols = ["oid", "tid", "goods_id", "num", "refund_amount", "refund_num", "trade_status", "share_amount"]
-    o = o.merge(d[cols].rename(columns={"share_amount": "erp_share"}), on="oid", how="left")
+    o = o.merge(d[cols].rename(columns={"share_amount": "erp_share"}), on="oid", how="left", validate="many_to_one")
     o["has_erp"] = o["tid"].notna()
     log["erp_match_rate"] = round(float(o["has_erp"].mean()), 4)
 
     # ERP Main：pay_status 按 tid 取 max；platform_cost 按 tid 内子单应收占比分摊
     if erp_m is not None:
         m = _filter_erp(erp_m, cfg)
-        mm = m.groupby("tid").agg(pay_status=("pay_status", "max"), platform_cost=("platform_cost", "first"))
+        mm = m.groupby("tid").agg(pay_status=("pay_status", "max"), platform_cost=("platform_cost", "max"))
         o = o.merge(mm, left_on="tid", right_index=True, how="left")
         tid_sum = d.groupby("tid")["share_amount"].sum()
         denom = o["tid"].map(tid_sum)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            share = np.where(denom > 0, o["erp_share"] / denom, np.nan)
+        share = o["erp_share"].div(denom.where(denom > 0))
         if cfg.cost.use_erp_platform_cost:
             o["pfee"] = o["platform_cost"] * share
         log["erp_main_match_rate"] = round(float(o["pay_status"].notna().mean()), 4)
@@ -95,36 +92,31 @@ def merge_erp(o: pd.DataFrame, erp_d: pd.DataFrame | None, erp_m: pd.DataFrame |
         o["pay_status"] = pd.NA
         log["erp_main"] = "无"
 
-    # 预售未付尾款
+    # 对账 ERP 预售和退款标记。
     ts = o["trade_status"]
     ps = o["pay_status"]
     unpaid = (ts == 20).fillna(False) | ((ts == 80) & (ps == 1)).fillna(False)
     unpaid = unpaid.astype(bool)
     log["presale_unpaid_orders"] = int(unpaid.sum())
     log["presale_unpaid_amount"] = round(float(o.loc[unpaid, "erp_share"].fillna(o.loc[unpaid, "share_amount"]).sum()), 2)
-    o = o[~unpaid].copy()
-    status5 = o["refund_status"].fillna(0).astype(int).eq(5)
-
-    # 收入口径：有 ERP 时用 ERP 的 share_amount（分摊后应收），净收入 = share_amount − refund_amount
+    status5 = o["refund_frac"].eq(1)
     e_ok = o["has_erp"] & o["erp_share"].notna()
-    o["paid_src"] = o["erp_share"].where(e_ok, o["share_amount"])
     both = e_ok & o["share_amount"].notna()
     diff = (o.loc[both, "erp_share"] - o.loc[both, "share_amount"]).abs()
     log["erp_vs_order_share_equal_share"] = round(float((diff < 0.01).mean()), 4) if both.any() else None
     log["erp_vs_order_share_diff_amount"] = round(float((o.loc[both, "erp_share"] - o.loc[both, "share_amount"]).sum()), 2)
     # 退款比例 = refund_amount / share_amount（ERP）；应收为 0 时按件数；无 ERP 的行退回 refund_status
-    base = o["paid_src"]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        frac = np.where(base > 0, o["refund_amount"] / base, np.nan)
-        by_num = np.where(o["num"] > 0, o["refund_num"] / o["num"], np.nan)
-    frac = pd.Series(frac, index=o.index).fillna(pd.Series(by_num, index=o.index))
+    base = o["erp_share"].fillna(o["paid_src"])
+    frac = o["refund_amount"].div(base.where(base > 0))
+    by_num = o["refund_num"].div(o["num"].where(o["num"] > 0))
+    frac = frac.fillna(by_num)
     frac = frac.where(o["has_erp"], status5.astype(float)).fillna(status5.astype(float))
-    o["refund_frac"] = frac.clip(0, 1)
+    erp_frac = frac.clip(0, 1)
     e = o["has_erp"]
-    log["refund_full_orders"] = int((e & (o["refund_frac"] >= 0.999)).sum())
-    log["refund_partial_orders"] = int((e & (o["refund_frac"] > 0.001) & (o["refund_frac"] < 0.999)).sum())
-    log["refund_status5_but_erp_no_refund"] = int((e & status5 & (o["refund_frac"] <= 0.001)).sum())
-    log["erp_refund_but_status_not5"] = int((e & ~status5 & (o["refund_frac"] > 0.001)).sum())
+    log["refund_full_orders"] = int((e & (erp_frac >= 0.999)).sum())
+    log["refund_partial_orders"] = int((e & (erp_frac > 0.001) & (erp_frac < 0.999)).sum())
+    log["refund_status5_but_erp_no_refund"] = int((e & status5 & (erp_frac <= 0.001)).sum())
+    log["erp_refund_but_status_not5"] = int((e & ~status5 & (erp_frac > 0.001)).sum())
     return o
 
 
@@ -206,7 +198,7 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     o["keep"] = 1.0 - o["refund_frac"]
     erp_qty = o["num"]
     has_purchase_qty = (erp_qty.ge(1) & erp_qty.mod(1).eq(0)).fillna(False)
-    o["purchase_qty"] = erp_qty.where(has_purchase_qty, 1.0).astype(float)
+    o["purchase_qty"] = 1  # 每个主品编码位置计一件。
 
     # 平台出资部分（按券名关键词）
     kws = cfg.cost.platform_funded_keywords
@@ -240,20 +232,20 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     log["items_total"] = len(it)
     log["gift_cost_missing"] = int((it["role"].eq("gift") & it["product_cost"].isna()).sum())
 
-    # 赠品按现有机制分摊。ERP num 仅提供购买份数，赠品发放上限来自活动机制。
+    # 赠品按现有机制分摊，ERP 购买份数仅用于质量检查。
     gift = it[it["role"] == "gift"].groupby("oid")["product_cost"].sum(min_count=1).fillna(0).rename("gift_cost_order")
     main = it[it["role"] == "main"].copy()
     main_orders = main.drop_duplicates("oid")
-    multi_pack = main_orders["purchase_qty"].gt(1)
+    multi_pack = main_orders["oid"].isin(o.loc[has_purchase_qty & erp_qty.gt(1), "oid"])
     unmapped_combo = main_orders["mapped_role"].isna() & main_orders["product_codes"].str.contains(r"[|,]", na=False)
-    log.update(order_quantity_basis="ERP num",
+    log.update(order_quantity_basis="订单宽表主品编码位置",
                orders_with_main=len(main_orders),
                orders_with_purchase_qty=int((has_purchase_qty & o["oid"].isin(main_orders["oid"])).sum()),
                multi_pack_orders=int(multi_pack.sum()),
                multi_pack_unmapped_combos=int((multi_pack & unmapped_combo).sum()))
-    # 权重：零售价；缺失时用订单内主品零售价中位数，仍缺则等权
-    med = main.groupby("oid")["retail_price"].transform("median")
-    main["w"] = main["retail_price"].fillna(med).fillna(1.0)
+    # 权重：零售价；缺失时用订单内主品零售价均值，仍缺则等权
+    avg = main.groupby("oid")["retail_price"].transform("mean")
+    main["w"] = main["retail_price"].fillna(avg).fillna(1.0)
     weights = main.groupby("oid")["w"]
     total_weight = weights.transform("sum")
     main["w"] = main["w"].div(total_weight.where(total_weight > 0)).fillna(1 / weights.transform("size"))
@@ -265,14 +257,14 @@ def order_items(tables: dict, products: pd.DataFrame, cfg: Config, log: dict) ->
     main["gift_cost_order"] = main["gift_cost_order"].fillna(0)
     for src, dst in [("total_amount", "sales"), ("paid_src", "paid"), ("commission", "comm"),
                      ("platform_funded", "pfund"), ("gift_cost_order", "gift_cost")]:
-        main[dst] = main[src].fillna(0) * main["w"]
+        main[dst] = main[src] * main["w"]
     main["pfee"] = main["pfee"] * main["w"]  # 保留 NaN：没有 ERP Main 的订单按配置费率
     main["order_frac"] = main["w"]  # 订单数按权重分摊，便于按单计履约成本
     log["items_cost_missing"] = int(main["product_cost"].isna().sum())
     # 成本缺失：按零售价的中位成本率补
     rate = (main["product_cost"] / main["retail_price"]).median()
-    main["cogs"] = main["product_cost"].fillna(main["retail_price"] * rate) * main["purchase_qty"]
-    main["retail"] = (main["retail_price"] * main["purchase_qty"]).fillna(main["sales"])
+    main["cogs"] = main["product_cost"].fillna(main["retail_price"] * rate)
+    main["retail"] = main["retail_price"].fillna(main["sales"])
     return main
 
 
@@ -288,12 +280,15 @@ def daily_sku_panel(items: pd.DataFrame, cfg: Config) -> tuple[pd.DataFrame, pd.
         it[c] = it[c] * k
     it["units"] = it["purchase_qty"] * k
     it["units_gross"] = it["purchase_qty"]
+    it["refund_units"] = it["units_gross"] - it["units"]
+    it["retail_sales_valid"] = it["retail"].where(it["sales"].notna())
+    it["retail_paid_valid"] = it["retail"].where(it["paid"].notna())
     it["refund_orders"] = it["order_frac"] * (1 - k)
     it["orders_gross"] = it["order_frac"]
     has_fee = it["pfee"].notna()
     it["pfee_base"] = np.where(has_fee, it["paid"], 0.0)
     it["pfee"] = (it["pfee"] * k).fillna(0.0)
-    cols = ["units", "units_gross", "orders_gross", "refund_orders", *MONEY_COLS, "pfee", "pfee_base"]
+    cols = ["units", "units_gross", "refund_units", "retail_sales_valid", "retail_paid_valid", "orders_gross", "refund_orders", *MONEY_COLS, "pfee", "pfee_base"]
     df = it.groupby([key, "pay_date"])[cols].sum().reset_index().rename(columns={key: "sku", "pay_date": "date"})
     ch = (it.groupby([key, "pay_date", "channel"])[["units", "paid"]].sum().reset_index()
             .rename(columns={key: "sku", "pay_date": "date"}))
@@ -481,7 +476,7 @@ def build(tables: dict, cfg: Config) -> dict:
     act_days, act_meta = promo_activities(tables["promotions"], attr, cfg, log)
     live_sku, live_meta, goods_map = live_activities(tables, items, cfg, log)
     meta = pd.concat([act_meta, live_meta], ignore_index=True)
-    cd = (items.groupby(["code_norm", cfg.product.sku_key, "pay_date"])[["purchase_qty", "paid", "sales"]].sum()
+    cd = (items.assign(n_paid=items["paid"].notna().astype(int)).groupby(["code_norm", cfg.product.sku_key, "pay_date"])[["purchase_qty", "n_paid", "paid", "sales"]].sum(min_count=1)
           .reset_index().rename(columns={"code_norm": "code", cfg.product.sku_key: "sku", "pay_date": "date",
                                          "purchase_qty": "n"}))
     return dict(code_day=cd, products=products, items=items, sku_day=sku_day, sku_day_channel=sku_day_channel,

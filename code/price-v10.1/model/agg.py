@@ -79,12 +79,13 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
     d = Path(cfg.source.data_dir)
     apply_manifest(cfg, d / "manifest.json", start, end, all_channels)
     agg = {}
-    for name in ["sku_day", "sku_attr", "code_day", "goods_map", "channel_counts", "checks", "expense_day", "platform_counts",
-                 "refund_status_counts", "coupons", "products", "promotions", "live"]:
+    for name in [*ORDER_RESULTS, "channel_counts", "source_day", "quantity_bridge", "expense_day",
+                 "platform_counts", "refund_status_counts", "coupons", "products", "promotions", "live"]:
         agg[name] = _read(d, name, get_runtime(cfg).work_dir)
     missing = [n for n in ["sku_day", "sku_attr", "checks", "expense_day", "products", "promotions"] if agg[n] is None]
     if missing:
         raise FileNotFoundError(f"{d} 下缺少汇总结果：{missing}（先运行 fetch_mc）")
+    expected = cfg.mc.order_quantity_version
     versions = set()
     for name in ORDER_RESULTS:
         df = agg[name]
@@ -94,15 +95,26 @@ def load_tables(cfg: Config, *, start=None, end=None, all_channels=False) -> dic
             if "gift_mapping_version" not in df or not df["gift_mapping_version"].eq("1").all():
                 raise ValueError(f"{name} 包含旧口径数据，请用新版 fetch_mc 从订单重新生成汇总")
         if "order_quantity_version" in df:
-            if not df["order_quantity_version"].eq("1").all():
-                raise ValueError(f"{name} 包含不同的主品计件口径，请重新生成同一批汇总")
-            versions.add(1)
+            found = set(df["order_quantity_version"].unique())
+            if found - {"1", "2"}:
+                raise ValueError(f"{name} 包含无效的主品计件口径")
+            versions.update(map(int, found))
         else:
             versions.add(0)
-    expected = cfg.mc.order_quantity_version
     if len(versions) != 1 or (expected is not None and expected not in versions):
         raise ValueError("同一批汇总的主品计件口径不一致，请重新生成汇总")
     cfg.mc.order_quantity_version = versions.pop()
+    for name in ("quantity_bridge", "channel_counts"):
+        frame = agg.get(name)
+        if frame is None:
+            continue
+        if "order_quantity_version" in frame:
+            if not frame["order_quantity_version"].eq(str(cfg.mc.order_quantity_version)).all():
+                raise ValueError(f"{name} 主品计件口径不一致")
+        elif cfg.mc.order_quantity_version == 2:
+            raise ValueError(f"{name} 缺少新版订单口径标记")
+    if cfg.mc.order_quantity_version == 2 and agg["source_day"] is None:
+        raise ValueError("新版汇总缺少 source_day 订单来源日表")
     # 保留计数表的分块日期，由各次建模或回测按范围合计。
     agg["sku_day"] = _num(agg["sku_day"], skip=("sku", "dt"))
     agg["sku_attr"] = _num(agg["sku_attr"], skip=("sku", "series", "third_category", "_chunk"))
@@ -180,7 +192,7 @@ def _log_from_checks(agg: dict) -> dict:
         items_cost_missing=int(g("items_cost_missing")),
         orders_without_main_item=int(g("orders_kept") - g("orders_with_main")),
     )
-    for key in ("gift_mapped_orders", "gift_fallback_orders", "main_to_gift", "gift_cost_missing"):
+    for key in ("order_refunds", "missing_order_paid", "gift_mapped_orders", "gift_fallback_orders", "main_to_gift", "gift_cost_missing"):
         if key in c:
             log[key] = int(g(key))
     if g("num_known") > 0:
@@ -222,10 +234,9 @@ def _keep_channels(sd: pd.DataFrame, cfg: Config, inv: dict, money: list, log: d
     fp = (kp / sd["paid"].where(sd["paid"] > 0)).fillna(fu).clip(0, 1)
     log["excluded_channel_units_share"] = round(float(1 - ku.sum() / max(sd["units"].sum(), 1e-9)), 4)
     log["channel_filter"] = "本地近似（峰值价仍含达播成交；建议用新版 SQL 重新拉 sku_day）"
-    for c in ["units", "units_gross", "orders_gross", "refund_orders"]:
-        sd[c] = sd[c] * fu
-    for c in ["retail", "sales", "paid", "comm", "pfund", "gift_cost", "cogs", "pfee", "pfee_base"]:
-        sd[c] = sd[c] * fp
+    quantity_columns = {"units", "units_gross", "orders_gross", "refund_orders", "refund_units"}
+    for c in money:
+        sd[c] = sd[c] * (fu if c in quantity_columns else fp)
     sd["units"] = ku.where(sd["units"] > 0, 0.0)
     return sd
 
@@ -233,7 +244,8 @@ def _keep_channels(sd: pd.DataFrame, cfg: Config, inv: dict, money: list, log: d
 def build_pre(tables: dict, cfg: Config) -> dict:
     agg = _scope_summaries(tables["_agg"], cfg)
     log = _log_from_checks(agg)
-    log["order_quantity_basis"] = "ERP num" if cfg.mc.order_quantity_version == 1 else "旧汇总按编码位置计件"
+    basis = {0: "旧汇总按编码位置计件", 1: "ERP num", 2: "订单宽表主品编码位置"}
+    log["order_quantity_basis"] = basis[cfg.mc.order_quantity_version]
     products = preprocess.clean_products(tables["products"], cfg)
     dates = pd.date_range(cfg.scope.start, cfg.scope.end, freq="D")
 
@@ -242,6 +254,7 @@ def build_pre(tables: dict, cfg: Config) -> dict:
     sd = sd[(sd["date"] >= dates[0]) & (sd["date"] <= dates[-1]) & sd["sku"].ne("")]
     money = ["units", "units_gross", "orders_gross", "refund_orders", "retail", "sales", "paid", "comm", "pfund",
              "gift_cost", "cogs", "pfee", "pfee_base"]
+    money.extend(c for c in ("refund_units", "retail_sales_valid", "retail_paid_valid") if c in sd)
     inv = {v: k for k, v in cfg.mc.channel_cols.items()}
     inv["other"] = "其他达播"
     ch = []
@@ -252,7 +265,8 @@ def build_pre(tables: dict, cfg: Config) -> dict:
     sku_day_channel = sku_day_channel[sku_day_channel["units"].fillna(0) != 0]
     sd = _keep_channels(sd, cfg, inv, money, log)
     sku_day = sd[["sku", "date", *money]].fillna({c: 0.0 for c in money})
-    sku_peak = sd[["sku", "date", "peak1", "peak2", "n_peak"]]
+    peak_counts = ["n_peak1", "n_peak2"] if cfg.mc.order_quantity_version == 2 else ["n_peak"]
+    sku_peak = sd[["sku", "date", "peak1", "peak2", *peak_counts]]
 
     # 单品属性：系列和类目取 SQL 结果，成交额按当前时间范围重算（回测截断时随之变化）
     meta = agg["sku_attr"].groupby("sku").agg(series=("series", "max"), third_category=("third_category", "max"))
@@ -273,7 +287,10 @@ def build_pre(tables: dict, cfg: Config) -> dict:
     if agg.get("code_day") is not None:
         cd = agg["code_day"].copy()
         cd["date"] = pd.to_datetime(cd["dt"])
-        code_day = cd[(cd["date"] >= dates[0]) & (cd["date"] <= dates[-1])][["code", "sku", "date", "n", "paid", "sales"]]
+        fields = ["code", "sku", "date", "n", "paid", "sales"]
+        if "n_paid" in cd:
+            fields.append("n_paid")
+        code_day = cd.loc[cd["date"].between(dates[0], dates[-1]), fields]
     return dict(code_day=code_day, products=products, items=None, sku_day=sku_day, sku_day_channel=sku_day_channel, sku_peak=sku_peak,
                 sku_attr=attr, tiers=tiers, act_days=act_days, live_sku=live_sku, act_meta=meta_all,
                 goods_map=goods_map, dates=dates, log=log, agg=agg)

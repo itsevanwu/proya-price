@@ -111,6 +111,8 @@ def manifest_for(cfg, names):
     for key in ("chunk", "max_rows", "out"):
         settings.pop(key)
     settings["order_quantity_version"] = mc_sql.ORDER_QUANTITY_VERSION
+    settings.update(quantity_basis="order_main_code_positions", refund_basis="orders.refund_status=5",
+                    paid_basis="orders.share_amount")
     if cfg.live_date_basis == "live_date":
         settings.pop("live_date_basis")  # 兼容使用旧版逐日排期生成的取数清单。
     settings["project"] = os.environ.get("ODPS_PROJECT")

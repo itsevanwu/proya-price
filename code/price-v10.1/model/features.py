@@ -120,56 +120,37 @@ def _roll(arr: np.ndarray, window: int, min_obs: int, how: str, q: float = 0.5, 
     return out
 
 
-def _quantity_quantile(values: np.ndarray, quantities: np.ndarray, quantile: float) -> float:
-    """等同于按件展开后取线性分位数，避免为每件商品复制一行。"""
-    order = np.argsort(values)
-    counts = np.cumsum(quantities[order])
-    rank = (counts[-1] - 1) * quantile
-    lower = np.floor(rank)
-    bounds = np.searchsorted(counts, [lower, np.ceil(rank)], side="right")
-    first, last = values[order[bounds]]
-    return float(first + (last - first) * (rank - lower))
-
-
 def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, dates, mean: dict, cfg: Config,
                 sku_peak: pd.DataFrame | None = None, fitted_gap: dict | None = None) -> dict:
     """两阶段峰值：单元×日 内单件到手价/零售价 的低分位。
-    第一阶段（规范到手价）用 sales（订单表 total_amount 分摊），第二阶段（极限到手价）用 paid（ERP share_amount 分摊）。
+    第一阶段（规范到手价）用 sales（订单表 total_amount 分摊），第二阶段（极限到手价）用 paid（订单表 share_amount 分摊）。
     件数不足的日子：峰值 = 平均值 − 该单元常见差距（有效日差距的 45 天滚动中位数）。"""
     fc = cfg.feature
-    if sku_peak is not None:
-        # 汇总模式：SQL 给出单品×日的分位数；单元 = 单品峰值按件数加权（头部单品即本身）
-        sp = sku_peak.merge(sku_map[["sku", "unit"]], on="sku").dropna(subset=["peak1", "peak2"])
-        sp = sp[sp["n_peak"] > 0]
-        sp["w1"] = sp["peak1"] * sp["n_peak"]
-        sp["w2"] = sp["peak2"] * sp["n_peak"]
-        q = sp.groupby(["unit", "date"])[["w1", "w2", "n_peak"]].sum()
-        q = pd.DataFrame({"r1": q["w1"] / q["n_peak"], "r2": q["w2"] / q["n_peak"], "n": q["n_peak"]}).reset_index()
-    else:
-        key = cfg.product.sku_key
-        it = items[[key, "pay_date", "sales", "paid", "retail", "purchase_qty"]].rename(
-            columns={key: "sku", "pay_date": "date"})
-        it = it.merge(sku_map[["sku", "unit"]], on="sku")
-        it = it[it["retail"] > 0]
-        it["r1"] = it["sales"] / it["retail"]
-        it["r2"] = it["paid"] / it["retail"]
-        rows = []
-        for (unit, day), group in it.groupby(["unit", "date"]):
-            qty = group["purchase_qty"].to_numpy(float)
-            q1 = _quantity_quantile(group["r1"].to_numpy(float), qty, fc.peak_quantile)
-            q2 = _quantity_quantile(group["r2"].to_numpy(float), qty, fc.peak_quantile)
-            rows.append((unit, day, q1, q2, qty.sum()))
-        q = pd.DataFrame(rows, columns=["unit", "date", "r1", "r2", "n"])
-    G, T = len(units), len(dates)
     idx = pd.MultiIndex.from_product([units, dates], names=["unit", "date"])
-    q = q.set_index(["unit", "date"]).reindex(idx)
-    ok = (q["n"].fillna(0) >= fc.peak_min_items).to_numpy().reshape(G, T)
-    p1 = q["r1"].to_numpy().reshape(G, T)
-    p2 = q["r2"].to_numpy().reshape(G, T)
+    if sku_peak is None:
+        key = cfg.product.sku_key
+        it = items.loc[items["retail"] > 0, [key, "pay_date", "sales", "paid", "retail"]]
+        ratios = it[["sales", "paid"]].div(it["retail"], axis=0)
+        groups = ratios.groupby([it[key].rename("sku"), it["pay_date"].rename("date")])
+        quantiles = groups.quantile(fc.peak_quantile).set_axis(["peak1", "peak2"], axis=1)
+        counts = groups.count().set_axis(["n_peak1", "n_peak2"], axis=1)
+        sku_peak = quantiles.join(counts).reset_index()
+    sp = sku_peak.merge(sku_map[["sku", "unit"]], on="sku")
+    if "n_peak" in sp:  # V0/V1 的共同样本口径
+        sp = sp.dropna(subset=["peak1", "peak2"]).copy()
+        sp["n_peak1"] = sp["n_peak2"] = sp["n_peak"]
+    shape = (len(units), len(dates))
     m1 = mean["price_ratio"]
     m2 = mean["price_ratio"] - mean["order_rate"]
     out = {}
-    for name, pk, mn in (("p1", p1, m1), ("p2", p2, m2)):
+    for stage, mn in ((1, m1), (2, m2)):
+        name = f"p{stage}"
+        count = sp[f"n_peak{stage}"]
+        grouped = sp.assign(samples=count, weighted=sp[f"peak{stage}"] * count).groupby(["unit", "date"])
+        samples = grouped["samples"].sum().reindex(idx, fill_value=0)
+        peak = grouped["weighted"].sum(min_count=1).reindex(idx) / samples.where(samples > 0)
+        pk = peak.to_numpy(dtype=float, na_value=np.nan).reshape(shape)
+        ok = samples.ge(fc.peak_min_items).to_numpy().reshape(shape)
         if fitted_gap is None:
             gap = _roll(np.where(ok, mn - pk, np.nan), 45, 3, "median")
         else:
@@ -182,7 +163,8 @@ def peak_ratios(items: pd.DataFrame | None, sku_map: pd.DataFrame, units: list, 
 def code_price_days(code_day: pd.DataFrame, sku_map: pd.DataFrame, units: list, dates, b, log: dict) -> np.ndarray:
     """按产品编码（10 码）的最高成交价定常态日，返回 (G,T) bool。"""
     cd = code_day.merge(sku_map[["sku", "unit"]], on="sku")
-    cd = cd[cd["n"] > 0].copy()
+    cd = cd.assign(n=cd.get("n_paid", cd["n"]))
+    cd = cd[cd["n"].gt(0) & cd["paid"].notna()].copy()
     cd["price"] = cd["paid"] / cd["n"]
     T = len(dates)
     tidx = pd.Series(np.arange(T), index=dates)
@@ -203,6 +185,9 @@ def code_price_days(code_day: pd.DataFrame, sku_map: pd.DataFrame, units: list, 
             ref = np.full(T, np.nanmax(ok))
         at = np.isfinite(p) & (p >= ref * (1 - b.code_price_tol))
         flags.append(pd.DataFrame({"code": code, "t": d["t"].to_numpy(), "normal": at[d["t"].to_numpy()]}))
+    if not flags:
+        log["code_price_codes"] = 0
+        return np.zeros((len(units), T), dtype=bool)
     f = pd.concat(flags, ignore_index=True).merge(cd[["code", "t", "unit", "n"]], on=["code", "t"])
     f["nn"] = f["n"] * f["normal"]
     g = f.groupby(["unit", "t"])[["nn", "n"]].sum()
@@ -299,14 +284,20 @@ def build(pre: dict, tables: dict, cfg: Config, fitted: Panel | None = None) -> 
     units = sorted(tiers["unit"].unique().tolist())
     G, T = len(units), len(dates)
 
-    up = pre["sku_day"].merge(sku_map[["sku", "unit"]], on="sku").groupby(["unit", "date"])[MONEY].sum().reset_index()
-    money = {c: _grid(up, units, dates, c) for c in MONEY}
+    amount_bases = [col for col in ("retail_sales_valid", "retail_paid_valid") if col in pre["sku_day"]]
+    columns = [*MONEY, *amount_bases]
+    up = pre["sku_day"].merge(sku_map[["sku", "unit"]], on="sku").groupby(["unit", "date"])[columns].sum().reset_index()
+    money = {c: _grid(up, units, dates, c) for c in columns}
 
     with np.errstate(divide="ignore", invalid="ignore"):
         retail = np.where(money["retail"] > 0, money["retail"], np.nan)
+        sales_base = money.get("retail_sales_valid", retail)
+        paid_base = money.get("retail_paid_valid", retail)
+        price_ratio = money["sales"] / np.where(sales_base > 0, sales_base, np.nan)
+        paid_ratio = money["paid"] / np.where(paid_base > 0, paid_base, np.nan)
         ratios = {
-            "price_ratio": money["sales"] / retail,                       # 单品级优惠后价格 / 零售价
-            "order_rate": (money["sales"] - money["paid"]) / retail,      # 订单级优惠（满减/券）/ 零售价
+            "price_ratio": price_ratio,                       # 单品级优惠后价格 / 零售价
+            "order_rate": price_ratio - paid_ratio,      # 订单级优惠（满减/券）/ 零售价
             "gift_rate": money["gift_cost"] / retail,                     # 赠品成本 / 零售价
         }
     if not cfg.feature.use_gift:  # 赠品（礼金充值）忽略：不作为力度，也不计成本

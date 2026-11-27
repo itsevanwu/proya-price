@@ -1,0 +1,785 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>珀莱雅淘系 · 正式模型数据排查</title><style>
+*{box-sizing:border-box}body{margin:0;color:#182c35;background:#fafaf7;font:16px/1.75 "Noto Sans CJK SC","Microsoft Yahei",sans-serif}main{max-width:1060px;margin:auto;padding:32px clamp(16px,4vw,60px) 72px;background:white;border-top:6px solid #12655e}header{border-bottom:1px solid #bbceca;padding-bottom:14px}h1{font-size:clamp(26px,4vw,42px);line-height:1.25;margin:.4em 0}h2{font-size:25px;margin:1.9em 0 .4em;color:#124d48;border-top:1px solid #cbd8d5;padding-top:.65em}h3{font-size:19px;margin:1.3em 0 .25em}p{margin:.55em 0 .85em}a{color:#075e69;text-underline-offset:3px}nav,.src,small{font-size:14px;color:#505f67}.scroll{overflow-x:auto}table{border-collapse:collapse;margin:.7em 0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:7px 9px;border-bottom:1px solid #d9e1de;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{background:#e9f2f0;color:#214b47}details{margin:1em 0}summary{cursor:pointer;color:#175651;font-weight:bold}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f4;padding:12px;font-size:12px}li{margin:.5em 0}strong{color:#243c45}nav{margin:16px 0}nav a{margin-right:16px;display:inline-block}@media print{body{background:white}main{max-width:none;padding:0}nav{display:none}tr{break-inside:avoid}}</style></head><body><main><header><small>2026 年 11 月 26 日　／　淘宝、天猫全渠道　／　正式运行 combined T4</small><h1>珀莱雅促销模型数据排查</h1>
+<p>本次回测能用于定位失误。全年规模估计首先受 2024 年订单覆盖断点影响，活动收益还受佣金断档影响。当前证据不足以用报告首页的利润金额审批活动，或用滚动版安排活动备货。</p>
+</header><nav><a href="#breaks">训练数据断点</a><a href="#scope">订单与覆盖</a><a href="#forecast">销量回测</a><a href="#why">误差拆解</a><a href="#inputs">事前输入</a><a href="#profit">归因与利润</a><a href="#diag">拟合与验算</a><a href="#action">处理顺序</a><a href="#evidence">复核明细</a></nav>
+<section id="breaks"><h2>训练数据中会被误读为业务变化的五个问题</h2>
+<p>采用正式 V1 固定的 26 个建模单元，逐日回查商品行、毛件与净件。用 2024 年 1–7 月、8 月、2024 年 9 月–2025 年 12 月作为比较窗口。前后期的取数覆盖、费用记录及渠道归属分别核验。</p>
+<h3>1. 大部分早期零销量来自商品日表缺行，老单元也受影响</h3>
+<div class="scroll"><table><thead><tr><th>期间</th><th>单元日</th><th>零销量</th><th>零占比</th><th>无商品行</th><th>有毛件、净件为零</th></tr></thead><tbody><tr><td>2024 年 1–7 月</td><td>5,538</td><td>4,340</td><td>78.37%</td><td>4,287</td><td>53</td></tr><tr><td>2024 年 8 月</td><td>806</td><td>100</td><td>12.41%</td><td>86</td><td>14</td></tr><tr><td>2024 年 9 月–2025 年 12 月</td><td>12,662</td><td>20</td><td>0.16%</td><td>18</td><td>2</td></tr></tbody></table></div>
+<p>前期 4,340 个零中有 4,287 个（98.78%）在商品日表里没有对应行，建模时由 reindex 填为 0。限制到 2024 年 1 月已有正销量的同一批 7 个单元，三个阶段的零率仍为 64.72%、4.15%、0.00%。即使按各单元首次观察到正销量后才开始计数，前期仍有 1,739/2,937 个单元日为零（59.21%）。首次观察日不等于上市日。</p>
+<p>逐日看，有正销量的单元数在 2024-07-21、07-22、07-23 分别为 11、19、21 个，08-22、08-23、08-26 分别为 20、25、26 个。适合沿这几个日期检查快照当时覆盖的商品链接和订单来源。9 月单元均有成交，独立 ERP 分摊应收金额的快照覆盖仍仅约 64.0%，由“当天有记录”尚不能推出“当天已取全”。</p>
+<p>真实订单样本进一步定位到上游。独立 ERP 中取同店 2024-04-03 当天金额为正、ERP 无退款额、数量为正且状态不属于 20/80 的订单，排除名称含购物金、礼金、充值的商品。下表是可辨认的实物链接，这些子单全部未进入模型订单快照。</p>
+<div class="scroll"><table><thead><tr><th>ERP 商品名</th><th>商品链接 ID</th><th>ERP 子单</th><th>快照命中</th><th>分摊应收（元）</th></tr></thead><tbody><tr><td>【重磅升级】珀莱雅红宝石面霜3.0双环肽胜肽抗皱紧致淡纹保湿</td><td>630980256640</td><td>769</td><td>0</td><td>237,697.00</td></tr><tr><td>珀莱雅双抗精华液3.0抗氧化抗糖面部提亮肤色补水保湿减黄女男</td><td>613869112484</td><td>530</td><td>0</td><td>171,993.06</td></tr><tr><td>珀莱雅源力精华2.0补水保湿维稳抗皱修护肌肤修复肌底液舒缓泛红</td><td>638042023960</td><td>416</td><td>0</td><td>127,998.82</td></tr><tr><td>珀莱雅双抗精华面膜2.0补水保湿抗氧化舒缓修红紧致提亮贴片面膜</td><td>653939069054</td><td>250</td><td>0</td><td>79,072.99</td></tr></tbody></table></div>
+<p><b>处理依据。</b>已证实部分日期有漏收真实商品成交。其余缺行还可能包含未上市、断货、下架和真实无成交。修复时保留“有原始行”“有毛件”“净件为零”三个标记，先恢复可验证订单，再确定可训练日期和单元。</p>
+<h3>2. 销量缺行的同一天，广告花费有记录，折扣又被填成零</h3>
+<p>按归档 V1 配置重建训练面板，净件与商品日输入逐格对平。2024 年 1–7 月，4,287 个无商品行单元日中有 <b>2,794 个</b>存在正的入模广告花费，合计 <b>7,392.22 万元</b>，占同期入模广告花费的 <b>45.96%</b>。8 月该比例为 4.75%，后期为 0.04%。这里只计已映射到入模单元的媒体花费。</p>
+<p>这 4,287 格的直降、订单优惠和赠品力度在模型中也全部为 0。模型同时看到“有广告、无销售、无额外优惠”。若真实成交漏收，这会干扰广告响应、常态水平和价格弹性的估计。建模时应将成交信息不可观测与确认没有优惠分别标记，广告效果需在订单可核实的样本上复算。</p>
+<h3>3. 「没有主品」需要先拆出购物金，缺口应按实物商品评估</h3>
+<p>2024 年 2 月有 16,162/29,447 笔保留子单未识别出主品，6 月有 13,816/48,283 笔。直接重跑拆件 SQL，这两个月的未识别主品分别集中在单一原始编码 gwjzy、99999999，各占当月该类子单的 100%。按 ERP 商品链接回查珀莱雅购物金维表，命中数分别为 16,162 笔、13,816 笔。</p>
+<p>整个训练期共有 2,477,347 笔无主品子单，其中 2,461,808 笔（99.37%）命中购物金维表，剩余 15,539 笔需要进一步区分实物、纯赠品、未收录购物金和缺码。指标应单列购物金。把这批子单一并补进实物件数会扭曲大促销量。</p>
+<h3>4. 自播标记的可识别范围随时间变化</h3>
+<p>将各月的自播子单匹配数与来源子单数分别求和，三个阶段依次为 15,238/839,859（1.81%）、28,901/98,983（29.20%）、2,026,967/2,432,779（83.32%）。同一期间看到的自播占比会同时反映业务和识别覆盖的变化。缺失的自播子单可能未进入快照，也可能存在关联键或两表范围差异；核对时应分别统计“快照外”和“快照内未归到自播”。</p>
+<h3>5. 赠品成本在大部分单元长期为零，可以追到订单拆件层</h3>
+<p>V1 的 26 个入模单元中，22 个在整个训练期的商品日赠品成本均为零。仅双抗面膜、长尾-焕润保湿（循环）、长尾-紧致肌密、长尾-肌源修护（源力）有正值。按正式取数 SQL 重跑 2025 年 5 月，同月双抗精华约 48.54 万净件、红宝石面霜约 38.61 万净件，记录的赠品成本均为零。下表按仍有净成交的 SKU×子单计数，同一子单若含多个 SKU 可在不同行出现。</p>
+<div class="scroll"><table><thead><tr><th>2025 年 5 月</th><th>有净成交子单</th><th>多个原始编码</th><th>命中机制表</th><th>机制明列赠码</th><th>拆出赠品</th><th>赠成本为正</th></tr></thead><tbody><tr><td>双抗精华</td><td>328,796</td><td>212,080</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>双抗面膜</td><td>244,825</td><td>244,825</td><td>62,264</td><td>62,264</td><td>62,264</td><td>62,264</td></tr><tr><td>源力面膜</td><td>44,823</td><td>44,823</td><td>34,472</td><td>34,472</td><td>34,472</td><td>34,472</td></tr><tr><td>红宝石面霜</td><td>306,242</td><td>109,397</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></tbody></table></div>
+<p>双抗精华及红宝石面霜合计 321,477 笔多编码的 SKU×子单记录，均未命中机制表，常规主数据拆分也未识别出赠品；同月两款面膜则能沿相同流程识别出赠品。订单快照中的商品编码只能代表该子单记录的组合；独立赠品子单、仓库随单送、未维护机制或确实无赠均须用发货记录及活动机制核实。若用于判断“加赠有没有效果”，应先确认该 SKU 的赠品发放与成本可被观察。</p>
+<h3>复核明细</h3>
+<details><summary>查看训练期 24 个月的断点</summary><div class="scroll"><table><thead><tr><th>月份</th><th>零销量格</th><th>零率</th><th>无商品行</th><th>有毛件净零</th><th>自播匹配率</th><th>无主品子单</th><th>其中购物金链接</th></tr></thead><tbody><tr><td>2024-01</td><td>713</td><td>88.46%</td><td>704</td><td>9</td><td>0.32%</td><td>760</td><td>756</td></tr><tr><td>2024-02</td><td>706</td><td>93.63%</td><td>703</td><td>3</td><td>1.08%</td><td>16,162</td><td>16,162</td></tr><tr><td>2024-03</td><td>694</td><td>86.10%</td><td>687</td><td>7</td><td>1.47%</td><td>35,433</td><td>35,427</td></tr><tr><td>2024-04</td><td>683</td><td>87.56%</td><td>679</td><td>4</td><td>0.03%</td><td>7</td><td>0</td></tr><tr><td>2024-05</td><td>542</td><td>67.25%</td><td>533</td><td>9</td><td>1.94%</td><td>43,967</td><td>43,957</td></tr><tr><td>2024-06</td><td>504</td><td>64.62%</td><td>495</td><td>9</td><td>1.85%</td><td>13,816</td><td>13,816</td></tr><tr><td>2024-07</td><td>498</td><td>61.79%</td><td>486</td><td>12</td><td>8.42%</td><td>0</td><td>0</td></tr><tr><td>2024-08</td><td>100</td><td>12.41%</td><td>86</td><td>14</td><td>29.20%</td><td>0</td><td>0</td></tr><tr><td>2024-09</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>58.10%</td><td>6</td><td>6</td></tr><tr><td>2024-10</td><td>5</td><td>0.62%</td><td>5</td><td>0</td><td>42.92%</td><td>148,186</td><td>147,687</td></tr><tr><td>2024-11</td><td>11</td><td>1.41%</td><td>10</td><td>1</td><td>70.43%</td><td>23,648</td><td>23,646</td></tr><tr><td>2024-12</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>83.27%</td><td>1</td><td>0</td></tr><tr><td>2025-01</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>91.05%</td><td>15</td><td>2</td></tr><tr><td>2025-02</td><td>1</td><td>0.14%</td><td>1</td><td>0</td><td>77.96%</td><td>9,543</td><td>9,543</td></tr><tr><td>2025-03</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>86.93%</td><td>33,199</td><td>33,186</td></tr><tr><td>2025-04</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>91.48%</td><td>2,852</td><td>0</td></tr><tr><td>2025-05</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>77.04%</td><td>518,637</td><td>516,391</td></tr><tr><td>2025-06</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>95.12%</td><td>227,197</td><td>226,738</td></tr><tr><td>2025-07</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>94.36%</td><td>1,128</td><td>0</td></tr><tr><td>2025-08</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>96.78%</td><td>1,856</td><td>0</td></tr><tr><td>2025-09</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>95.48%</td><td>4,319</td><td>2,024</td></tr><tr><td>2025-10</td><td>1</td><td>0.12%</td><td>0</td><td>1</td><td>84.61%</td><td>1,132,816</td><td>1,130,749</td></tr><tr><td>2025-11</td><td>2</td><td>0.26%</td><td>2</td><td>0</td><td>96.95%</td><td>263,760</td><td>261,718</td></tr><tr><td>2025-12</td><td>0</td><td>0.00%</td><td>0</td><td>0</td><td>85.59%</td><td>39</td><td>0</td></tr></tbody></table></div></details>
+<details><summary>查看固定 26 个单元的同期零率</summary><div class="scroll"><table><thead><tr><th>建模单元</th><th>2024 年 1–7 月</th><th>2024 年 8 月</th><th>2024 年 9 月–2025 年 12 月</th></tr></thead><tbody><tr><td>双抗乳</td><td>88.26%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>双抗水</td><td>88.73%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>双抗精华</td><td>4.69%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>双抗面膜</td><td>72.30%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>源力精华</td><td>85.45%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>源力面霜</td><td>90.14%</td><td>70.97%</td><td>0.00%</td></tr><tr><td>盾护防晒</td><td>69.48%</td><td>0.00%</td><td>1.23%</td></tr><tr><td>红宝石乳</td><td>78.87%</td><td>38.71%</td><td>0.00%</td></tr><tr><td>红宝石水</td><td>74.65%</td><td>3.23%</td><td>0.00%</td></tr><tr><td>红宝石精华</td><td>69.48%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>红宝石面霜</td><td>45.54%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>能量面霜</td><td>77.93%</td><td>29.03%</td><td>0.00%</td></tr><tr><td>长尾-净源控油（油皮）</td><td>95.77%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-双抗</td><td>89.20%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-启时集致（能量抗老）</td><td>67.14%</td><td>29.03%</td><td>0.00%</td></tr><tr><td>长尾-恒光系列</td><td>100.00%</td><td>80.65%</td><td>0.00%</td></tr><tr><td>长尾-水动力</td><td>95.31%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-洁面</td><td>100.00%</td><td>70.97%</td><td>0.41%</td></tr><tr><td>长尾-涂抹面膜</td><td>95.31%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-焕润保湿（循环）</td><td>94.37%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-紧致肌密</td><td>86.38%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-肌源修护（源力）</td><td>84.04%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-贴片面膜</td><td>95.31%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-赋能鲜颜（红宝石）</td><td>44.60%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-防晒</td><td>81.22%</td><td>0.00%</td><td>0.00%</td></tr><tr><td>长尾-靓白晶钻</td><td>63.38%</td><td>0.00%</td><td>2.46%</td></tr></tbody></table></div></details>
+<details><summary>ERP 商品链接与原始订单快照抽查 SQL</summary><pre>WITH raw AS (
+  SELECT substr(pay_time,1,10) dt,oid,goods_name,goods_id,spec_no,trade_status,
+         cast(share_amount as double) amt,cast(refund_amount as double) ref,cast(num as double) qty,
+         row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+  FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+  WHERE ds=&#x27;20261121&#x27; AND brand=&#x27;珀莱雅&#x27; AND shop_no=&#x27;1&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+    AND substr(pay_time,1,10) IN (&#x27;2024-04-02&#x27;,&#x27;2024-04-03&#x27;,&#x27;2024-04-04&#x27;)
+), snap AS (
+ SELECT DISTINCT substr(pay_time,1,10) dt,oid
+ FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116
+ WHERE pm=&#x27;2024-04&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND substr(pay_time,1,10) BETWEEN &#x27;2024-04-02&#x27; AND &#x27;2024-04-04&#x27;
+), eligible AS (
+ SELECT raw.* FROM raw WHERE rn=1 AND trade_status NOT IN (20,80) AND amt&gt;0 AND coalesce(ref,0)=0 AND qty&gt;0
+ AND goods_name NOT RLIKE &#x27;购物金|礼金|充值&#x27;
+), by_goods AS (
+ SELECT e.dt,e.goods_id,e.goods_name,count(e.oid) orders,count(s.oid) matched,round(sum(e.amt),2) paid
+ FROM eligible e LEFT JOIN snap s ON e.dt=s.dt AND e.oid=s.oid GROUP BY e.dt,e.goods_id,e.goods_name
+), ranked AS (
+ SELECT *,row_number() over(partition by dt order by paid desc,goods_id,goods_name) rank_n FROM by_goods
+)
+SELECT dt,goods_id,goods_name,orders,matched,paid FROM ranked WHERE rank_n&lt;=12 ORDER BY dt,rank_n LIMIT 36;
+</pre></details>
+<details><summary>无主品子单的原始编码 SQL</summary><pre>WITH o0 AS (
+  SELECT CAST(oid AS STRING) AS oid, SUBSTR(CAST(pay_time AS STRING), 1, 10) AS pay_date,
+         (CASE WHEN TRIM(CAST(product_codes AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_codes AS STRING)) END) AS product_codes,
+         (CASE WHEN CAST(total_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(total_amount AS DOUBLE) END) AS total_amount, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS share_amount,
+         (CASE WHEN CAST(tot_comsn_amt AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(tot_comsn_amt AS DOUBLE) END) AS tot_comsn_amt, (CASE WHEN TRIM(CAST(talent_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_id AS STRING)) END) AS talent_id, (CASE WHEN TRIM(CAST(talent_nm AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_nm AS STRING)) END) AS talent_nm,
+         (CASE WHEN CAST(refund_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_status AS DOUBLE) END) AS refund_status, tm_promotion_desc,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(pay_time AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2024-02&#x27; AND &#x27;2024-06&#x27;)) AND (platform_name IN (&#x27;淘宝&#x27;, &#x27;天猫&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2024-02-01&#x27; AND &#x27;2024-06-30&#x27;)
+),
+o1 AS (SELECT * FROM o0 WHERE rn = 1),
+d0 AS (
+  SELECT CAST(oid AS STRING) AS oid, CAST(tid AS STRING) AS tid, (CASE WHEN TRIM(CAST(goods_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(goods_id AS STRING)) END) AS goods_id,
+         (CASE WHEN CAST(num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(num AS DOUBLE) END) AS qty, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS erp_share, (CASE WHEN CAST(refund_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_amount AS DOUBLE) END) AS refund_amount,
+         (CASE WHEN CAST(refund_num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_num AS DOUBLE) END) AS refund_num, (CASE WHEN CAST(trade_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(trade_status AS DOUBLE) END) AS trade_status,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(tid AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2024-02&#x27; AND &#x27;2024-06&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2024-02-01&#x27; AND &#x27;2024-06-30&#x27;)
+),
+d1 AS (SELECT * FROM d0 WHERE rn = 1),
+tidsum AS (SELECT tid, SUM(erp_share) AS tid_share FROM d1 GROUP BY tid),
+m1 AS (
+  SELECT CAST(tid AS STRING) AS tid, MAX((CASE WHEN CAST(pay_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(pay_status AS DOUBLE) END)) AS pay_status, MAX((CASE WHEN CAST(platform_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(platform_cost AS DOUBLE) END)) AS platform_cost
+  FROM proya_a.tmp_wxf_mmm_erp_main_v101_refresh_20261116  GROUP BY CAST(tid AS STRING)
+),
+o2 AS (
+  SELECT o.*, d.tid, d.goods_id, d.qty, d.erp_share, d.refund_amount, d.refund_num, d.trade_status, m.pay_status, m.platform_cost,
+         ts.tid_share, CASE WHEN d.tid IS NOT NULL THEN 1 ELSE 0 END AS has_erp
+  FROM o1 o LEFT JOIN d1 d ON o.oid = d.oid LEFT JOIN m1 m ON d.tid = m.tid LEFT JOIN tidsum ts ON d.tid = ts.tid
+),
+o3 AS (
+  SELECT o2.*,
+         CASE WHEN trade_status = 20 OR (trade_status = 80 AND pay_status = 1) THEN 1 ELSE 0 END AS presale_unpaid,
+         CASE WHEN has_erp = 1 AND erp_share IS NOT NULL THEN erp_share ELSE share_amount END AS paid_src,
+         CASE WHEN refund_status = 5 THEN 1.0 ELSE 0.0 END AS status5
+  FROM o2
+),
+o4 AS (
+  SELECT o3.*,
+         CASE WHEN has_erp = 1 THEN LEAST(GREATEST(COALESCE(
+                CASE WHEN paid_src &gt; 0 THEN refund_amount / paid_src END,
+                CASE WHEN qty &gt; 0 THEN refund_num / qty END,
+                status5), 0.0), 1.0)
+              ELSE status5 END AS refund_frac,
+         CASE WHEN tid_share &gt; 0 THEN platform_cost * erp_share / tid_share END AS pfee_o,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL
+              THEN 0.2 * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL THEN 1 ELSE 0 END AS comm_imputed,
+         0.0 AS platform_funded
+  FROM o3 WHERE presale_unpaid = 0
+),
+live_source_rows AS (
+  SELECT (CASE WHEN TRIM(CAST(product_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_id AS STRING)) END) AS goods_id, (CASE WHEN TRIM(CAST(influencer AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(influencer AS STRING)) END) AS influencer,
+         TRIM(live_date) AS broadcast_date, transaction_dates,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN 1 ELSE 0 END AS corrected_year,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN &#x27;2026.1.7-2026.2.11&#x27; ELSE TRIM(transaction_dates) END AS dates
+  FROM proya_a.ods_tmall_influencer_live_sales_2024 
+),
+live_windows AS (
+  SELECT *, COALESCE(NULLIF(REGEXP_EXTRACT(dates, &#x27;([0-9]{4})[./][0-9]{1,2}[./][0-9]{1,2}&#x27;, 1), &#x27;&#x27;),
+                     NULLIF(REGEXP_EXTRACT(broadcast_date, &#x27;^([0-9]{4})[./-]&#x27;, 1), &#x27;&#x27;)) AS reference_year,
+         REGEXP_REPLACE(REPLACE(REGEXP_REPLACE(COALESCE(dates, &#x27;&#x27;), &#x27;[ 　]&#x27;, &#x27;&#x27;), &#x27;＆&#x27;, &#x27;&amp;&#x27;),
+                        &#x27;/(?=[0-9]{1,2}[.][0-9]{1,2}(?:[-&amp;]|$))&#x27;, &#x27;&amp;&#x27;) AS segments
+  FROM live_source_rows
+),
+live_parts AS (
+  SELECT *, REGEXP_REPLACE(segment_with_end, &#x27;#$&#x27;, &#x27;&#x27;) AS segment
+  FROM live_windows LATERAL VIEW EXPLODE(SPLIT(CONCAT(segments, &#x27;#&#x27;), &#x27;&amp;&#x27;)) s AS segment_with_end
+),
+live_segments AS (
+  SELECT *, SPLIT_PART(segment, &#x27;-&#x27;, 1) AS first_token,
+         COALESCE(NULLIF(SPLIT_PART(segment, &#x27;-&#x27;, 2), &#x27;&#x27;), segment) AS last_token
+  FROM live_parts
+),
+live_intervals AS (
+  SELECT *, CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS first_date,
+         CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year)), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS last_date
+  FROM live_segments
+),
+live_checked AS (
+  SELECT *, CASE
+    WHEN goods_id IS NULL OR goods_id NOT RLIKE &#x27;^[0-9]+$&#x27; THEN &#x27;商品ID无效&#x27;
+    WHEN influencer IS NULL THEN &#x27;达人缺失&#x27;
+    WHEN segment NOT RLIKE &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})(-(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2}))?$&#x27; THEN &#x27;成交区间格式无效&#x27;
+    WHEN first_date IS NULL OR last_date IS NULL
+      OR NOT ISDATE(first_date, &#x27;yyyy-mm-dd&#x27;) OR NOT ISDATE(last_date, &#x27;yyyy-mm-dd&#x27;) THEN &#x27;成交日期无效&#x27;
+    WHEN first_date &gt; last_date THEN &#x27;结束日早于开始日&#x27;
+  END AS issue
+  FROM live_intervals
+),
+lv AS (
+  SELECT goods_id, live_date,
+         CASE WHEN MAX(CASE WHEN influencer = &#x27;李佳琦&#x27; THEN 1 ELSE 0 END) = 1
+              THEN &#x27;李佳琦&#x27; ELSE &#x27;二梯队达播&#x27; END AS expert_name
+  FROM live_checked LATERAL VIEW EXPLODE(SPLIT(&#x27;2024-02-01,2024-02-02,2024-02-03,2024-02-04,2024-02-05,2024-02-06,2024-02-07,2024-02-08,2024-02-09,2024-02-10,2024-02-11,2024-02-12,2024-02-13,2024-02-14,2024-02-15,2024-02-16,2024-02-17,2024-02-18,2024-02-19,2024-02-20,2024-02-21,2024-02-22,2024-02-23,2024-02-24,2024-02-25,2024-02-26,2024-02-27,2024-02-28,2024-02-29,2024-03-01,2024-03-02,2024-03-03,2024-03-04,2024-03-05,2024-03-06,2024-03-07,2024-03-08,2024-03-09,2024-03-10,2024-03-11,2024-03-12,2024-03-13,2024-03-14,2024-03-15,2024-03-16,2024-03-17,2024-03-18,2024-03-19,2024-03-20,2024-03-21,2024-03-22,2024-03-23,2024-03-24,2024-03-25,2024-03-26,2024-03-27,2024-03-28,2024-03-29,2024-03-30,2024-03-31,2024-04-01,2024-04-02,2024-04-03,2024-04-04,2024-04-05,2024-04-06,2024-04-07,2024-04-08,2024-04-09,2024-04-10,2024-04-11,2024-04-12,2024-04-13,2024-04-14,2024-04-15,2024-04-16,2024-04-17,2024-04-18,2024-04-19,2024-04-20,2024-04-21,2024-04-22,2024-04-23,2024-04-24,2024-04-25,2024-04-26,2024-04-27,2024-04-28,2024-04-29,2024-04-30,2024-05-01,2024-05-02,2024-05-03,2024-05-04,2024-05-05,2024-05-06,2024-05-07,2024-05-08,2024-05-09,2024-05-10,2024-05-11,2024-05-12,2024-05-13,2024-05-14,2024-05-15,2024-05-16,2024-05-17,2024-05-18,2024-05-19,2024-05-20,2024-05-21,2024-05-22,2024-05-23,2024-05-24,2024-05-25,2024-05-26,2024-05-27,2024-05-28,2024-05-29,2024-05-30,2024-05-31,2024-06-01,2024-06-02,2024-06-03,2024-06-04,2024-06-05,2024-06-06,2024-06-07,2024-06-08,2024-06-09,2024-06-10,2024-06-11,2024-06-12,2024-06-13,2024-06-14,2024-06-15,2024-06-16,2024-06-17,2024-06-18,2024-06-19,2024-06-20,2024-06-21,2024-06-22,2024-06-23,2024-06-24,2024-06-25,2024-06-26,2024-06-27,2024-06-28,2024-06-29,2024-06-30&#x27;, &#x27;,&#x27;)) d AS live_date
+  WHERE issue IS NULL AND live_date BETWEEN first_date AND last_date
+  GROUP BY goods_id, live_date
+),
+sl AS (SELECT DISTINCT CAST(sub_order AS STRING) AS sub_order FROM proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d ),
+o5 AS (
+  SELECT o.*, CASE WHEN sl.sub_order IS NOT NULL THEN &#x27;自播&#x27; ELSE COALESCE(lv.expert_name, &#x27;货架&#x27;) END AS channel, 1.0 - o.refund_frac AS keep, 1 AS k,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN 1 ELSE 0 END AS has_purchase_qty,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS purchase_qty
+  FROM o4 o LEFT JOIN lv ON o.goods_id = lv.goods_id AND o.pay_date = lv.live_date LEFT JOIN sl ON o.oid = sl.sub_order
+),
+p0 AS (
+  SELECT REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm, (CASE WHEN CAST(retail_price AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(retail_price AS DOUBLE) END) AS retail_price, (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) AS product_cost,
+         (CASE WHEN TRIM(CAST(product_type AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_type AS STRING)) END) AS product_type, (CASE WHEN TRIM(CAST(single_name_summary AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(single_name_summary AS STRING)) END) AS sku, (CASE WHEN TRIM(CAST(series AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(series AS STRING)) END) AS series,
+         (CASE WHEN TRIM(CAST(third_category AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(third_category AS STRING)) END) AS third_category,
+         ROW_NUMBER() OVER (PARTITION BY REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;)
+                            ORDER BY CASE WHEN LOWER(COALESCE(CAST(deleted AS STRING), &#x27;false&#x27;)) = &#x27;true&#x27; THEN 1 ELSE 0 END ASC, CASE WHEN (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) IS NULL THEN 1 ELSE 0 END ASC) AS rn
+  FROM proya_dataworks_dev.tmp_standard_product_data WHERE (brand IS NULL OR brand = &#x27;Proya&#x27;)
+),
+p1 AS (
+  SELECT code_norm, retail_price, product_cost, sku, series, third_category,
+         CASE WHEN product_type IN (&#x27;赠品&#x27;, &#x27;小样&#x27;, &#x27;中样&#x27;, &#x27;物料&#x27;) OR SUBSTR(code_norm, 1, 2) IN (&#x27;70&#x27;) THEN &#x27;gift&#x27;
+              WHEN product_type IN (&#x27;正装&#x27;, &#x27;自组套装&#x27;, &#x27;套装&#x27;) OR retail_price &gt; 0 THEN &#x27;main&#x27; ELSE &#x27;unknown&#x27; END AS prole
+  FROM p0 WHERE rn = 1
+),
+rules_distinct AS (
+  SELECT DISTINCT TRIM(final_code_combination) AS combination,
+         (CASE WHEN TRIM(CAST(main_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(main_product_code AS STRING)) END) AS main_codes, (CASE WHEN TRIM(CAST(gift_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(gift_product_code AS STRING)) END) AS gift_codes
+  FROM proya_a.ods_feishu_mechanism_texture_gift WHERE (final_code_combination IS NOT NULL)
+),
+rules AS (
+  SELECT combination, MAX(main_codes) AS main_codes, MAX(gift_codes) AS gift_codes
+  FROM rules_distinct GROUP BY combination HAVING COUNT(1) = 1
+),
+order_roles AS (
+  SELECT o.oid, CASE WHEN r.combination IS NULL THEN o.product_codes ELSE r.main_codes END AS codes,
+         CASE WHEN r.combination IS NOT NULL THEN &#x27;main&#x27; END AS mapped_role
+  FROM o5 o LEFT JOIN rules r ON o.product_codes = r.combination
+  UNION ALL
+  SELECT o.oid, r.gift_codes AS codes, &#x27;gift&#x27; AS mapped_role
+  FROM o5 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
+),
+it0 AS (
+  SELECT o.oid, o.mapped_role, REGEXP_REPLACE(TRIM(code), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm
+  FROM order_roles o LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(o.codes, &#x27;[|]&#x27;, &#x27;,&#x27;), &#x27;,&#x27;)) e AS code
+  WHERE o.codes IS NOT NULL
+),
+it1 AS (
+  SELECT i.oid, i.code_norm, i.mapped_role, p.prole AS old_role, COALESCE(i.mapped_role, p.prole, &#x27;unmatched&#x27;) AS prole, p.retail_price, p.product_cost,
+         p.sku, p.series, p.third_category
+  FROM it0 i LEFT JOIN p1 p ON i.code_norm = p.code_norm
+),
+gift AS (SELECT oid, SUM(COALESCE(product_cost, 0.0)) AS gift_cost_order FROM it1 WHERE prole = &#x27;gift&#x27; GROUP BY oid),
+mainw AS (
+  SELECT oid, AVG(retail_price) AS avg_rp, COUNT(1) AS n_main,
+         MAX(CASE WHEN mapped_role IS NOT NULL THEN 1 ELSE 0 END) AS has_gift_mapping
+  FROM it1 WHERE prole = &#x27;main&#x27; GROUP BY oid
+),
+it2 AS (
+  SELECT i.oid, i.code_norm, i.retail_price, i.product_cost, i.sku, i.series, i.third_category,
+         COALESCE(i.retail_price, mw.avg_rp, 1.0) AS w_raw, 1 AS k
+  FROM it1 i JOIN mainw mw ON i.oid = mw.oid WHERE i.prole = &#x27;main&#x27;
+),
+wsum AS (SELECT oid, SUM(w_raw) AS ws, COUNT(1) AS n_main FROM it2 GROUP BY oid),
+cr AS (
+  SELECT 1 AS k, PERCENTILE_APPROX(product_cost / retail_price, 0.5) AS cost_rate
+  FROM it2 WHERE product_cost IS NOT NULL AND retail_price &gt; 0
+),
+it3a AS (
+  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category, o.purchase_qty,
+         i.retail_price, i.product_cost, CASE WHEN ws.ws &gt; 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
+         COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
+         o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
+         cr.cost_rate
+  FROM it2 i JOIN wsum ws ON i.oid = ws.oid JOIN o5 o ON i.oid = o.oid
+  LEFT JOIN gift g ON i.oid = g.oid JOIN cr ON i.k = cr.k
+),
+it3 AS (
+  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w, purchase_qty,
+         total_amount * w AS sales, paid_src * w AS paid, commission * w AS comm, platform_funded * w AS pfund,
+         gift_cost_order * w AS gift_cost, pfee_o * w AS pfee,
+         COALESCE(product_cost, retail_price * cost_rate) * purchase_qty AS cogs,
+         COALESCE(retail_price * purchase_qty, total_amount * w) AS retail
+  FROM it3a
+)
+, lost AS (
+ SELECT substr(o.pay_date,1,7) mon, coalesce(o.product_codes,&#x27;[NULL]&#x27;) combo, count(*) n, round(sum(o.paid_src*o.keep),2) net_paid
+ FROM o5 o LEFT JOIN mainw w ON o.oid=w.oid WHERE w.oid IS NULL AND substr(o.pay_date,1,7) IN (&#x27;2024-02&#x27;,&#x27;2024-06&#x27;)
+ GROUP BY substr(o.pay_date,1,7),coalesce(o.product_codes,&#x27;[NULL]&#x27;)
+), ranks AS (SELECT *,sum(n) over(partition by mon) n_all,row_number() over(partition by mon order by n desc,combo) pos FROM lost)
+SELECT mon,combo,n,n_all,net_paid FROM ranks WHERE pos&lt;=5 ORDER BY mon,n desc LIMIT 10;</pre></details>
+<details><summary>无主品子单对购物金维表 SQL</summary><pre>WITH o0 AS (
+  SELECT CAST(oid AS STRING) AS oid, SUBSTR(CAST(pay_time AS STRING), 1, 10) AS pay_date,
+         (CASE WHEN TRIM(CAST(product_codes AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_codes AS STRING)) END) AS product_codes,
+         (CASE WHEN CAST(total_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(total_amount AS DOUBLE) END) AS total_amount, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS share_amount,
+         (CASE WHEN CAST(tot_comsn_amt AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(tot_comsn_amt AS DOUBLE) END) AS tot_comsn_amt, (CASE WHEN TRIM(CAST(talent_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_id AS STRING)) END) AS talent_id, (CASE WHEN TRIM(CAST(talent_nm AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_nm AS STRING)) END) AS talent_nm,
+         (CASE WHEN CAST(refund_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_status AS DOUBLE) END) AS refund_status, tm_promotion_desc,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(pay_time AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2025-12&#x27;)) AND (platform_name IN (&#x27;淘宝&#x27;, &#x27;天猫&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2024-01-01&#x27; AND &#x27;2025-12-31&#x27;)
+),
+o1 AS (SELECT * FROM o0 WHERE rn = 1),
+d0 AS (
+  SELECT CAST(oid AS STRING) AS oid, CAST(tid AS STRING) AS tid, (CASE WHEN TRIM(CAST(goods_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(goods_id AS STRING)) END) AS goods_id,
+         (CASE WHEN CAST(num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(num AS DOUBLE) END) AS qty, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS erp_share, (CASE WHEN CAST(refund_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_amount AS DOUBLE) END) AS refund_amount,
+         (CASE WHEN CAST(refund_num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_num AS DOUBLE) END) AS refund_num, (CASE WHEN CAST(trade_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(trade_status AS DOUBLE) END) AS trade_status,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(tid AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2025-12&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2024-01-01&#x27; AND &#x27;2025-12-31&#x27;)
+),
+d1 AS (SELECT * FROM d0 WHERE rn = 1),
+tidsum AS (SELECT tid, SUM(erp_share) AS tid_share FROM d1 GROUP BY tid),
+m1 AS (
+  SELECT CAST(tid AS STRING) AS tid, MAX((CASE WHEN CAST(pay_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(pay_status AS DOUBLE) END)) AS pay_status, MAX((CASE WHEN CAST(platform_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(platform_cost AS DOUBLE) END)) AS platform_cost
+  FROM proya_a.tmp_wxf_mmm_erp_main_v101_refresh_20261116  GROUP BY CAST(tid AS STRING)
+),
+o2 AS (
+  SELECT o.*, d.tid, d.goods_id, d.qty, d.erp_share, d.refund_amount, d.refund_num, d.trade_status, m.pay_status, m.platform_cost,
+         ts.tid_share, CASE WHEN d.tid IS NOT NULL THEN 1 ELSE 0 END AS has_erp
+  FROM o1 o LEFT JOIN d1 d ON o.oid = d.oid LEFT JOIN m1 m ON d.tid = m.tid LEFT JOIN tidsum ts ON d.tid = ts.tid
+),
+o3 AS (
+  SELECT o2.*,
+         CASE WHEN trade_status = 20 OR (trade_status = 80 AND pay_status = 1) THEN 1 ELSE 0 END AS presale_unpaid,
+         CASE WHEN has_erp = 1 AND erp_share IS NOT NULL THEN erp_share ELSE share_amount END AS paid_src,
+         CASE WHEN refund_status = 5 THEN 1.0 ELSE 0.0 END AS status5
+  FROM o2
+),
+o4 AS (
+  SELECT o3.*,
+         CASE WHEN has_erp = 1 THEN LEAST(GREATEST(COALESCE(
+                CASE WHEN paid_src &gt; 0 THEN refund_amount / paid_src END,
+                CASE WHEN qty &gt; 0 THEN refund_num / qty END,
+                status5), 0.0), 1.0)
+              ELSE status5 END AS refund_frac,
+         CASE WHEN tid_share &gt; 0 THEN platform_cost * erp_share / tid_share END AS pfee_o,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL
+              THEN 0.2 * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL THEN 1 ELSE 0 END AS comm_imputed,
+         0.0 AS platform_funded
+  FROM o3 WHERE presale_unpaid = 0
+),
+live_source_rows AS (
+  SELECT (CASE WHEN TRIM(CAST(product_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_id AS STRING)) END) AS goods_id, (CASE WHEN TRIM(CAST(influencer AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(influencer AS STRING)) END) AS influencer,
+         TRIM(live_date) AS broadcast_date, transaction_dates,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN 1 ELSE 0 END AS corrected_year,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN &#x27;2026.1.7-2026.2.11&#x27; ELSE TRIM(transaction_dates) END AS dates
+  FROM proya_a.ods_tmall_influencer_live_sales_2024 
+),
+live_windows AS (
+  SELECT *, COALESCE(NULLIF(REGEXP_EXTRACT(dates, &#x27;([0-9]{4})[./][0-9]{1,2}[./][0-9]{1,2}&#x27;, 1), &#x27;&#x27;),
+                     NULLIF(REGEXP_EXTRACT(broadcast_date, &#x27;^([0-9]{4})[./-]&#x27;, 1), &#x27;&#x27;)) AS reference_year,
+         REGEXP_REPLACE(REPLACE(REGEXP_REPLACE(COALESCE(dates, &#x27;&#x27;), &#x27;[ 　]&#x27;, &#x27;&#x27;), &#x27;＆&#x27;, &#x27;&amp;&#x27;),
+                        &#x27;/(?=[0-9]{1,2}[.][0-9]{1,2}(?:[-&amp;]|$))&#x27;, &#x27;&amp;&#x27;) AS segments
+  FROM live_source_rows
+),
+live_parts AS (
+  SELECT *, REGEXP_REPLACE(segment_with_end, &#x27;#$&#x27;, &#x27;&#x27;) AS segment
+  FROM live_windows LATERAL VIEW EXPLODE(SPLIT(CONCAT(segments, &#x27;#&#x27;), &#x27;&amp;&#x27;)) s AS segment_with_end
+),
+live_segments AS (
+  SELECT *, SPLIT_PART(segment, &#x27;-&#x27;, 1) AS first_token,
+         COALESCE(NULLIF(SPLIT_PART(segment, &#x27;-&#x27;, 2), &#x27;&#x27;), segment) AS last_token
+  FROM live_parts
+),
+live_intervals AS (
+  SELECT *, CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS first_date,
+         CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year)), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS last_date
+  FROM live_segments
+),
+live_checked AS (
+  SELECT *, CASE
+    WHEN goods_id IS NULL OR goods_id NOT RLIKE &#x27;^[0-9]+$&#x27; THEN &#x27;商品ID无效&#x27;
+    WHEN influencer IS NULL THEN &#x27;达人缺失&#x27;
+    WHEN segment NOT RLIKE &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})(-(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2}))?$&#x27; THEN &#x27;成交区间格式无效&#x27;
+    WHEN first_date IS NULL OR last_date IS NULL
+      OR NOT ISDATE(first_date, &#x27;yyyy-mm-dd&#x27;) OR NOT ISDATE(last_date, &#x27;yyyy-mm-dd&#x27;) THEN &#x27;成交日期无效&#x27;
+    WHEN first_date &gt; last_date THEN &#x27;结束日早于开始日&#x27;
+  END AS issue
+  FROM live_intervals
+),
+lv AS (
+  SELECT goods_id, live_date,
+         CASE WHEN MAX(CASE WHEN influencer = &#x27;李佳琦&#x27; THEN 1 ELSE 0 END) = 1
+              THEN &#x27;李佳琦&#x27; ELSE &#x27;二梯队达播&#x27; END AS expert_name
+  FROM live_checked LATERAL VIEW EXPLODE(SPLIT(&#x27;2024-01-01,2024-01-02,2024-01-03,2024-01-04,2024-01-05,2024-01-06,2024-01-07,2024-01-08,2024-01-09,2024-01-10,2024-01-11,2024-01-12,2024-01-13,2024-01-14,2024-01-15,2024-01-16,2024-01-17,2024-01-18,2024-01-19,2024-01-20,2024-01-21,2024-01-22,2024-01-23,2024-01-24,2024-01-25,2024-01-26,2024-01-27,2024-01-28,2024-01-29,2024-01-30,2024-01-31,2024-02-01,2024-02-02,2024-02-03,2024-02-04,2024-02-05,2024-02-06,2024-02-07,2024-02-08,2024-02-09,2024-02-10,2024-02-11,2024-02-12,2024-02-13,2024-02-14,2024-02-15,2024-02-16,2024-02-17,2024-02-18,2024-02-19,2024-02-20,2024-02-21,2024-02-22,2024-02-23,2024-02-24,2024-02-25,2024-02-26,2024-02-27,2024-02-28,2024-02-29,2024-03-01,2024-03-02,2024-03-03,2024-03-04,2024-03-05,2024-03-06,2024-03-07,2024-03-08,2024-03-09,2024-03-10,2024-03-11,2024-03-12,2024-03-13,2024-03-14,2024-03-15,2024-03-16,2024-03-17,2024-03-18,2024-03-19,2024-03-20,2024-03-21,2024-03-22,2024-03-23,2024-03-24,2024-03-25,2024-03-26,2024-03-27,2024-03-28,2024-03-29,2024-03-30,2024-03-31,2024-04-01,2024-04-02,2024-04-03,2024-04-04,2024-04-05,2024-04-06,2024-04-07,2024-04-08,2024-04-09,2024-04-10,2024-04-11,2024-04-12,2024-04-13,2024-04-14,2024-04-15,2024-04-16,2024-04-17,2024-04-18,2024-04-19,2024-04-20,2024-04-21,2024-04-22,2024-04-23,2024-04-24,2024-04-25,2024-04-26,2024-04-27,2024-04-28,2024-04-29,2024-04-30,2024-05-01,2024-05-02,2024-05-03,2024-05-04,2024-05-05,2024-05-06,2024-05-07,2024-05-08,2024-05-09,2024-05-10,2024-05-11,2024-05-12,2024-05-13,2024-05-14,2024-05-15,2024-05-16,2024-05-17,2024-05-18,2024-05-19,2024-05-20,2024-05-21,2024-05-22,2024-05-23,2024-05-24,2024-05-25,2024-05-26,2024-05-27,2024-05-28,2024-05-29,2024-05-30,2024-05-31,2024-06-01,2024-06-02,2024-06-03,2024-06-04,2024-06-05,2024-06-06,2024-06-07,2024-06-08,2024-06-09,2024-06-10,2024-06-11,2024-06-12,2024-06-13,2024-06-14,2024-06-15,2024-06-16,2024-06-17,2024-06-18,2024-06-19,2024-06-20,2024-06-21,2024-06-22,2024-06-23,2024-06-24,2024-06-25,2024-06-26,2024-06-27,2024-06-28,2024-06-29,2024-06-30,2024-07-01,2024-07-02,2024-07-03,2024-07-04,2024-07-05,2024-07-06,2024-07-07,2024-07-08,2024-07-09,2024-07-10,2024-07-11,2024-07-12,2024-07-13,2024-07-14,2024-07-15,2024-07-16,2024-07-17,2024-07-18,2024-07-19,2024-07-20,2024-07-21,2024-07-22,2024-07-23,2024-07-24,2024-07-25,2024-07-26,2024-07-27,2024-07-28,2024-07-29,2024-07-30,2024-07-31,2024-08-01,2024-08-02,2024-08-03,2024-08-04,2024-08-05,2024-08-06,2024-08-07,2024-08-08,2024-08-09,2024-08-10,2024-08-11,2024-08-12,2024-08-13,2024-08-14,2024-08-15,2024-08-16,2024-08-17,2024-08-18,2024-08-19,2024-08-20,2024-08-21,2024-08-22,2024-08-23,2024-08-24,2024-08-25,2024-08-26,2024-08-27,2024-08-28,2024-08-29,2024-08-30,2024-08-31,2024-09-01,2024-09-02,2024-09-03,2024-09-04,2024-09-05,2024-09-06,2024-09-07,2024-09-08,2024-09-09,2024-09-10,2024-09-11,2024-09-12,2024-09-13,2024-09-14,2024-09-15,2024-09-16,2024-09-17,2024-09-18,2024-09-19,2024-09-20,2024-09-21,2024-09-22,2024-09-23,2024-09-24,2024-09-25,2024-09-26,2024-09-27,2024-09-28,2024-09-29,2024-09-30,2024-10-01,2024-10-02,2024-10-03,2024-10-04,2024-10-05,2024-10-06,2024-10-07,2024-10-08,2024-10-09,2024-10-10,2024-10-11,2024-10-12,2024-10-13,2024-10-14,2024-10-15,2024-10-16,2024-10-17,2024-10-18,2024-10-19,2024-10-20,2024-10-21,2024-10-22,2024-10-23,2024-10-24,2024-10-25,2024-10-26,2024-10-27,2024-10-28,2024-10-29,2024-10-30,2024-10-31,2024-11-01,2024-11-02,2024-11-03,2024-11-04,2024-11-05,2024-11-06,2024-11-07,2024-11-08,2024-11-09,2024-11-10,2024-11-11,2024-11-12,2024-11-13,2024-11-14,2024-11-15,2024-11-16,2024-11-17,2024-11-18,2024-11-19,2024-11-20,2024-11-21,2024-11-22,2024-11-23,2024-11-24,2024-11-25,2024-11-26,2024-11-27,2024-11-28,2024-11-29,2024-11-30,2024-12-01,2024-12-02,2024-12-03,2024-12-04,2024-12-05,2024-12-06,2024-12-07,2024-12-08,2024-12-09,2024-12-10,2024-12-11,2024-12-12,2024-12-13,2024-12-14,2024-12-15,2024-12-16,2024-12-17,2024-12-18,2024-12-19,2024-12-20,2024-12-21,2024-12-22,2024-12-23,2024-12-24,2024-12-25,2024-12-26,2024-12-27,2024-12-28,2024-12-29,2024-12-30,2024-12-31,2025-01-01,2025-01-02,2025-01-03,2025-01-04,2025-01-05,2025-01-06,2025-01-07,2025-01-08,2025-01-09,2025-01-10,2025-01-11,2025-01-12,2025-01-13,2025-01-14,2025-01-15,2025-01-16,2025-01-17,2025-01-18,2025-01-19,2025-01-20,2025-01-21,2025-01-22,2025-01-23,2025-01-24,2025-01-25,2025-01-26,2025-01-27,2025-01-28,2025-01-29,2025-01-30,2025-01-31,2025-02-01,2025-02-02,2025-02-03,2025-02-04,2025-02-05,2025-02-06,2025-02-07,2025-02-08,2025-02-09,2025-02-10,2025-02-11,2025-02-12,2025-02-13,2025-02-14,2025-02-15,2025-02-16,2025-02-17,2025-02-18,2025-02-19,2025-02-20,2025-02-21,2025-02-22,2025-02-23,2025-02-24,2025-02-25,2025-02-26,2025-02-27,2025-02-28,2025-03-01,2025-03-02,2025-03-03,2025-03-04,2025-03-05,2025-03-06,2025-03-07,2025-03-08,2025-03-09,2025-03-10,2025-03-11,2025-03-12,2025-03-13,2025-03-14,2025-03-15,2025-03-16,2025-03-17,2025-03-18,2025-03-19,2025-03-20,2025-03-21,2025-03-22,2025-03-23,2025-03-24,2025-03-25,2025-03-26,2025-03-27,2025-03-28,2025-03-29,2025-03-30,2025-03-31,2025-04-01,2025-04-02,2025-04-03,2025-04-04,2025-04-05,2025-04-06,2025-04-07,2025-04-08,2025-04-09,2025-04-10,2025-04-11,2025-04-12,2025-04-13,2025-04-14,2025-04-15,2025-04-16,2025-04-17,2025-04-18,2025-04-19,2025-04-20,2025-04-21,2025-04-22,2025-04-23,2025-04-24,2025-04-25,2025-04-26,2025-04-27,2025-04-28,2025-04-29,2025-04-30,2025-05-01,2025-05-02,2025-05-03,2025-05-04,2025-05-05,2025-05-06,2025-05-07,2025-05-08,2025-05-09,2025-05-10,2025-05-11,2025-05-12,2025-05-13,2025-05-14,2025-05-15,2025-05-16,2025-05-17,2025-05-18,2025-05-19,2025-05-20,2025-05-21,2025-05-22,2025-05-23,2025-05-24,2025-05-25,2025-05-26,2025-05-27,2025-05-28,2025-05-29,2025-05-30,2025-05-31,2025-06-01,2025-06-02,2025-06-03,2025-06-04,2025-06-05,2025-06-06,2025-06-07,2025-06-08,2025-06-09,2025-06-10,2025-06-11,2025-06-12,2025-06-13,2025-06-14,2025-06-15,2025-06-16,2025-06-17,2025-06-18,2025-06-19,2025-06-20,2025-06-21,2025-06-22,2025-06-23,2025-06-24,2025-06-25,2025-06-26,2025-06-27,2025-06-28,2025-06-29,2025-06-30,2025-07-01,2025-07-02,2025-07-03,2025-07-04,2025-07-05,2025-07-06,2025-07-07,2025-07-08,2025-07-09,2025-07-10,2025-07-11,2025-07-12,2025-07-13,2025-07-14,2025-07-15,2025-07-16,2025-07-17,2025-07-18,2025-07-19,2025-07-20,2025-07-21,2025-07-22,2025-07-23,2025-07-24,2025-07-25,2025-07-26,2025-07-27,2025-07-28,2025-07-29,2025-07-30,2025-07-31,2025-08-01,2025-08-02,2025-08-03,2025-08-04,2025-08-05,2025-08-06,2025-08-07,2025-08-08,2025-08-09,2025-08-10,2025-08-11,2025-08-12,2025-08-13,2025-08-14,2025-08-15,2025-08-16,2025-08-17,2025-08-18,2025-08-19,2025-08-20,2025-08-21,2025-08-22,2025-08-23,2025-08-24,2025-08-25,2025-08-26,2025-08-27,2025-08-28,2025-08-29,2025-08-30,2025-08-31,2025-09-01,2025-09-02,2025-09-03,2025-09-04,2025-09-05,2025-09-06,2025-09-07,2025-09-08,2025-09-09,2025-09-10,2025-09-11,2025-09-12,2025-09-13,2025-09-14,2025-09-15,2025-09-16,2025-09-17,2025-09-18,2025-09-19,2025-09-20,2025-09-21,2025-09-22,2025-09-23,2025-09-24,2025-09-25,2025-09-26,2025-09-27,2025-09-28,2025-09-29,2025-09-30,2025-10-01,2025-10-02,2025-10-03,2025-10-04,2025-10-05,2025-10-06,2025-10-07,2025-10-08,2025-10-09,2025-10-10,2025-10-11,2025-10-12,2025-10-13,2025-10-14,2025-10-15,2025-10-16,2025-10-17,2025-10-18,2025-10-19,2025-10-20,2025-10-21,2025-10-22,2025-10-23,2025-10-24,2025-10-25,2025-10-26,2025-10-27,2025-10-28,2025-10-29,2025-10-30,2025-10-31,2025-11-01,2025-11-02,2025-11-03,2025-11-04,2025-11-05,2025-11-06,2025-11-07,2025-11-08,2025-11-09,2025-11-10,2025-11-11,2025-11-12,2025-11-13,2025-11-14,2025-11-15,2025-11-16,2025-11-17,2025-11-18,2025-11-19,2025-11-20,2025-11-21,2025-11-22,2025-11-23,2025-11-24,2025-11-25,2025-11-26,2025-11-27,2025-11-28,2025-11-29,2025-11-30,2025-12-01,2025-12-02,2025-12-03,2025-12-04,2025-12-05,2025-12-06,2025-12-07,2025-12-08,2025-12-09,2025-12-10,2025-12-11,2025-12-12,2025-12-13,2025-12-14,2025-12-15,2025-12-16,2025-12-17,2025-12-18,2025-12-19,2025-12-20,2025-12-21,2025-12-22,2025-12-23,2025-12-24,2025-12-25,2025-12-26,2025-12-27,2025-12-28,2025-12-29,2025-12-30,2025-12-31&#x27;, &#x27;,&#x27;)) d AS live_date
+  WHERE issue IS NULL AND live_date BETWEEN first_date AND last_date
+  GROUP BY goods_id, live_date
+),
+sl AS (SELECT DISTINCT CAST(sub_order AS STRING) AS sub_order FROM proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d ),
+o5 AS (
+  SELECT o.*, CASE WHEN sl.sub_order IS NOT NULL THEN &#x27;自播&#x27; ELSE COALESCE(lv.expert_name, &#x27;货架&#x27;) END AS channel, 1.0 - o.refund_frac AS keep, 1 AS k,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN 1 ELSE 0 END AS has_purchase_qty,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS purchase_qty
+  FROM o4 o LEFT JOIN lv ON o.goods_id = lv.goods_id AND o.pay_date = lv.live_date LEFT JOIN sl ON o.oid = sl.sub_order
+),
+p0 AS (
+  SELECT REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm, (CASE WHEN CAST(retail_price AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(retail_price AS DOUBLE) END) AS retail_price, (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) AS product_cost,
+         (CASE WHEN TRIM(CAST(product_type AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_type AS STRING)) END) AS product_type, (CASE WHEN TRIM(CAST(single_name_summary AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(single_name_summary AS STRING)) END) AS sku, (CASE WHEN TRIM(CAST(series AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(series AS STRING)) END) AS series,
+         (CASE WHEN TRIM(CAST(third_category AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(third_category AS STRING)) END) AS third_category,
+         ROW_NUMBER() OVER (PARTITION BY REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;)
+                            ORDER BY CASE WHEN LOWER(COALESCE(CAST(deleted AS STRING), &#x27;false&#x27;)) = &#x27;true&#x27; THEN 1 ELSE 0 END ASC, CASE WHEN (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) IS NULL THEN 1 ELSE 0 END ASC) AS rn
+  FROM proya_dataworks_dev.tmp_standard_product_data WHERE (brand IS NULL OR brand = &#x27;Proya&#x27;)
+),
+p1 AS (
+  SELECT code_norm, retail_price, product_cost, sku, series, third_category,
+         CASE WHEN product_type IN (&#x27;赠品&#x27;, &#x27;小样&#x27;, &#x27;中样&#x27;, &#x27;物料&#x27;) OR SUBSTR(code_norm, 1, 2) IN (&#x27;70&#x27;) THEN &#x27;gift&#x27;
+              WHEN product_type IN (&#x27;正装&#x27;, &#x27;自组套装&#x27;, &#x27;套装&#x27;) OR retail_price &gt; 0 THEN &#x27;main&#x27; ELSE &#x27;unknown&#x27; END AS prole
+  FROM p0 WHERE rn = 1
+),
+rules_distinct AS (
+  SELECT DISTINCT TRIM(final_code_combination) AS combination,
+         (CASE WHEN TRIM(CAST(main_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(main_product_code AS STRING)) END) AS main_codes, (CASE WHEN TRIM(CAST(gift_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(gift_product_code AS STRING)) END) AS gift_codes
+  FROM proya_a.ods_feishu_mechanism_texture_gift WHERE (final_code_combination IS NOT NULL)
+),
+rules AS (
+  SELECT combination, MAX(main_codes) AS main_codes, MAX(gift_codes) AS gift_codes
+  FROM rules_distinct GROUP BY combination HAVING COUNT(1) = 1
+),
+order_roles AS (
+  SELECT o.oid, CASE WHEN r.combination IS NULL THEN o.product_codes ELSE r.main_codes END AS codes,
+         CASE WHEN r.combination IS NOT NULL THEN &#x27;main&#x27; END AS mapped_role
+  FROM o5 o LEFT JOIN rules r ON o.product_codes = r.combination
+  UNION ALL
+  SELECT o.oid, r.gift_codes AS codes, &#x27;gift&#x27; AS mapped_role
+  FROM o5 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
+),
+it0 AS (
+  SELECT o.oid, o.mapped_role, REGEXP_REPLACE(TRIM(code), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm
+  FROM order_roles o LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(o.codes, &#x27;[|]&#x27;, &#x27;,&#x27;), &#x27;,&#x27;)) e AS code
+  WHERE o.codes IS NOT NULL
+),
+it1 AS (
+  SELECT i.oid, i.code_norm, i.mapped_role, p.prole AS old_role, COALESCE(i.mapped_role, p.prole, &#x27;unmatched&#x27;) AS prole, p.retail_price, p.product_cost,
+         p.sku, p.series, p.third_category
+  FROM it0 i LEFT JOIN p1 p ON i.code_norm = p.code_norm
+),
+gift AS (SELECT oid, SUM(COALESCE(product_cost, 0.0)) AS gift_cost_order FROM it1 WHERE prole = &#x27;gift&#x27; GROUP BY oid),
+mainw AS (
+  SELECT oid, AVG(retail_price) AS avg_rp, COUNT(1) AS n_main,
+         MAX(CASE WHEN mapped_role IS NOT NULL THEN 1 ELSE 0 END) AS has_gift_mapping
+  FROM it1 WHERE prole = &#x27;main&#x27; GROUP BY oid
+),
+it2 AS (
+  SELECT i.oid, i.code_norm, i.retail_price, i.product_cost, i.sku, i.series, i.third_category,
+         COALESCE(i.retail_price, mw.avg_rp, 1.0) AS w_raw, 1 AS k
+  FROM it1 i JOIN mainw mw ON i.oid = mw.oid WHERE i.prole = &#x27;main&#x27;
+),
+wsum AS (SELECT oid, SUM(w_raw) AS ws, COUNT(1) AS n_main FROM it2 GROUP BY oid),
+cr AS (
+  SELECT 1 AS k, PERCENTILE_APPROX(product_cost / retail_price, 0.5) AS cost_rate
+  FROM it2 WHERE product_cost IS NOT NULL AND retail_price &gt; 0
+),
+it3a AS (
+  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category, o.purchase_qty,
+         i.retail_price, i.product_cost, CASE WHEN ws.ws &gt; 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
+         COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
+         o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
+         cr.cost_rate
+  FROM it2 i JOIN wsum ws ON i.oid = ws.oid JOIN o5 o ON i.oid = o.oid
+  LEFT JOIN gift g ON i.oid = g.oid JOIN cr ON i.k = cr.k
+),
+it3 AS (
+  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w, purchase_qty,
+         total_amount * w AS sales, paid_src * w AS paid, commission * w AS comm, platform_funded * w AS pfund,
+         gift_cost_order * w AS gift_cost, pfee_o * w AS pfee,
+         COALESCE(product_cost, retail_price * cost_rate) * purchase_qty AS cogs,
+         COALESCE(retail_price * purchase_qty, total_amount * w) AS retail
+  FROM it3a
+)
+, wallet_dim AS (SELECT DISTINCT trim(cast(goods_id as string)) goods_id FROM proya_dataworks.dim_multi_tmall_gwj_s WHERE brand=&#x27;珀莱雅&#x27;)
+SELECT substr(o.pay_date,1,7) mon,count(1) missing_main_orders,
+sum(case when d.goods_id is not null then 1 else 0 end) wallet_match,
+sum(case when d.goods_id is null then 1 else 0 end) not_in_wallet_dim,
+sum(case when o.product_codes in (&#x27;gwjzy&#x27;,&#x27;99999999&#x27;) then 1 else 0 end) special_codes,
+round(sum(o.paid_src*o.keep),2) net_paid_all,
+round(sum(case when d.goods_id is not null then o.paid_src*o.keep else 0 end),2) net_paid_wallet
+FROM o5 o LEFT JOIN mainw w ON o.oid=w.oid LEFT JOIN wallet_dim d ON o.goods_id=d.goods_id
+WHERE w.oid IS NULL GROUP BY substr(o.pay_date,1,7) ORDER BY mon LIMIT 24;</pre></details>
+<details><summary>赠品从原始编码到成本的分层核对 SQL</summary><pre>WITH o0 AS (
+  SELECT CAST(oid AS STRING) AS oid, SUBSTR(CAST(pay_time AS STRING), 1, 10) AS pay_date,
+         (CASE WHEN TRIM(CAST(product_codes AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_codes AS STRING)) END) AS product_codes,
+         (CASE WHEN CAST(total_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(total_amount AS DOUBLE) END) AS total_amount, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS share_amount,
+         (CASE WHEN CAST(tot_comsn_amt AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(tot_comsn_amt AS DOUBLE) END) AS tot_comsn_amt, (CASE WHEN TRIM(CAST(talent_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_id AS STRING)) END) AS talent_id, (CASE WHEN TRIM(CAST(talent_nm AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(talent_nm AS STRING)) END) AS talent_nm,
+         (CASE WHEN CAST(refund_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_status AS DOUBLE) END) AS refund_status, tm_promotion_desc,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(pay_time AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2025-05&#x27; AND &#x27;2025-05&#x27;)) AND (platform_name IN (&#x27;淘宝&#x27;, &#x27;天猫&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2025-05-01&#x27; AND &#x27;2025-05-31&#x27;)
+),
+o1 AS (SELECT * FROM o0 WHERE rn = 1),
+d0 AS (
+  SELECT CAST(oid AS STRING) AS oid, CAST(tid AS STRING) AS tid, (CASE WHEN TRIM(CAST(goods_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(goods_id AS STRING)) END) AS goods_id,
+         (CASE WHEN CAST(num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(num AS DOUBLE) END) AS qty, (CASE WHEN CAST(share_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(share_amount AS DOUBLE) END) AS erp_share, (CASE WHEN CAST(refund_amount AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_amount AS DOUBLE) END) AS refund_amount,
+         (CASE WHEN CAST(refund_num AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(refund_num AS DOUBLE) END) AS refund_num, (CASE WHEN CAST(trade_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(trade_status AS DOUBLE) END) AS trade_status,
+         ROW_NUMBER() OVER (PARTITION BY CAST(oid AS STRING) ORDER BY CAST(tid AS STRING)) AS rn
+  FROM proya_a.tmp_wxf_mmm_erp_detail_v101_refresh_20261116 WHERE ((pm BETWEEN &#x27;2025-05&#x27; AND &#x27;2025-05&#x27;)) AND (SUBSTR(CAST(pay_time AS STRING), 1, 10) BETWEEN &#x27;2025-05-01&#x27; AND &#x27;2025-05-31&#x27;)
+),
+d1 AS (SELECT * FROM d0 WHERE rn = 1),
+tidsum AS (SELECT tid, SUM(erp_share) AS tid_share FROM d1 GROUP BY tid),
+m1 AS (
+  SELECT CAST(tid AS STRING) AS tid, MAX((CASE WHEN CAST(pay_status AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(pay_status AS DOUBLE) END)) AS pay_status, MAX((CASE WHEN CAST(platform_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(platform_cost AS DOUBLE) END)) AS platform_cost
+  FROM proya_a.tmp_wxf_mmm_erp_main_v101_refresh_20261116  GROUP BY CAST(tid AS STRING)
+),
+o2 AS (
+  SELECT o.*, d.tid, d.goods_id, d.qty, d.erp_share, d.refund_amount, d.refund_num, d.trade_status, m.pay_status, m.platform_cost,
+         ts.tid_share, CASE WHEN d.tid IS NOT NULL THEN 1 ELSE 0 END AS has_erp
+  FROM o1 o LEFT JOIN d1 d ON o.oid = d.oid LEFT JOIN m1 m ON d.tid = m.tid LEFT JOIN tidsum ts ON d.tid = ts.tid
+),
+o3 AS (
+  SELECT o2.*,
+         CASE WHEN trade_status = 20 OR (trade_status = 80 AND pay_status = 1) THEN 1 ELSE 0 END AS presale_unpaid,
+         CASE WHEN has_erp = 1 AND erp_share IS NOT NULL THEN erp_share ELSE share_amount END AS paid_src,
+         CASE WHEN refund_status = 5 THEN 1.0 ELSE 0.0 END AS status5
+  FROM o2
+),
+o4 AS (
+  SELECT o3.*,
+         CASE WHEN has_erp = 1 THEN LEAST(GREATEST(COALESCE(
+                CASE WHEN paid_src &gt; 0 THEN refund_amount / paid_src END,
+                CASE WHEN qty &gt; 0 THEN refund_num / qty END,
+                status5), 0.0), 1.0)
+              ELSE status5 END AS refund_frac,
+         CASE WHEN tid_share &gt; 0 THEN platform_cost * erp_share / tid_share END AS pfee_o,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL
+              THEN 0.2 * paid_src ELSE COALESCE(tot_comsn_amt, 0.0) END AS commission,
+         CASE WHEN (talent_id IS NOT NULL OR talent_nm IS NOT NULL) AND tot_comsn_amt IS NULL THEN 1 ELSE 0 END AS comm_imputed,
+         0.0 AS platform_funded
+  FROM o3 WHERE presale_unpaid = 0
+),
+live_source_rows AS (
+  SELECT (CASE WHEN TRIM(CAST(product_id AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_id AS STRING)) END) AS goods_id, (CASE WHEN TRIM(CAST(influencer AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(influencer AS STRING)) END) AS influencer,
+         TRIM(live_date) AS broadcast_date, transaction_dates,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN 1 ELSE 0 END AS corrected_year,
+         CASE WHEN TRIM(product_id) = &#x27;998270791065&#x27; AND TRIM(live_date) = &#x27;2026/1/7&#x27; AND TRIM(transaction_dates) = &#x27;2016.1.7-2026.2.11&#x27; THEN &#x27;2026.1.7-2026.2.11&#x27; ELSE TRIM(transaction_dates) END AS dates
+  FROM proya_a.ods_tmall_influencer_live_sales_2024 
+),
+live_windows AS (
+  SELECT *, COALESCE(NULLIF(REGEXP_EXTRACT(dates, &#x27;([0-9]{4})[./][0-9]{1,2}[./][0-9]{1,2}&#x27;, 1), &#x27;&#x27;),
+                     NULLIF(REGEXP_EXTRACT(broadcast_date, &#x27;^([0-9]{4})[./-]&#x27;, 1), &#x27;&#x27;)) AS reference_year,
+         REGEXP_REPLACE(REPLACE(REGEXP_REPLACE(COALESCE(dates, &#x27;&#x27;), &#x27;[ 　]&#x27;, &#x27;&#x27;), &#x27;＆&#x27;, &#x27;&amp;&#x27;),
+                        &#x27;/(?=[0-9]{1,2}[.][0-9]{1,2}(?:[-&amp;]|$))&#x27;, &#x27;&amp;&#x27;) AS segments
+  FROM live_source_rows
+),
+live_parts AS (
+  SELECT *, REGEXP_REPLACE(segment_with_end, &#x27;#$&#x27;, &#x27;&#x27;) AS segment
+  FROM live_windows LATERAL VIEW EXPLODE(SPLIT(CONCAT(segments, &#x27;#&#x27;), &#x27;&amp;&#x27;)) s AS segment_with_end
+),
+live_segments AS (
+  SELECT *, SPLIT_PART(segment, &#x27;-&#x27;, 1) AS first_token,
+         COALESCE(NULLIF(SPLIT_PART(segment, &#x27;-&#x27;, 2), &#x27;&#x27;), segment) AS last_token
+  FROM live_parts
+),
+live_intervals AS (
+  SELECT *, CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS first_date,
+         CONCAT(COALESCE(NULLIF(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), COALESCE(NULLIF(REGEXP_EXTRACT(first_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 2), &#x27;&#x27;), reference_year)), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 3), 2, &#x27;0&#x27;), &#x27;-&#x27;, LPAD(REGEXP_EXTRACT(last_token, &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})$&#x27;, 4), 2, &#x27;0&#x27;)) AS last_date
+  FROM live_segments
+),
+live_checked AS (
+  SELECT *, CASE
+    WHEN goods_id IS NULL OR goods_id NOT RLIKE &#x27;^[0-9]+$&#x27; THEN &#x27;商品ID无效&#x27;
+    WHEN influencer IS NULL THEN &#x27;达人缺失&#x27;
+    WHEN segment NOT RLIKE &#x27;^(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2})(-(([0-9]{4})[./])?([0-9]{1,2})[./]([0-9]{1,2}))?$&#x27; THEN &#x27;成交区间格式无效&#x27;
+    WHEN first_date IS NULL OR last_date IS NULL
+      OR NOT ISDATE(first_date, &#x27;yyyy-mm-dd&#x27;) OR NOT ISDATE(last_date, &#x27;yyyy-mm-dd&#x27;) THEN &#x27;成交日期无效&#x27;
+    WHEN first_date &gt; last_date THEN &#x27;结束日早于开始日&#x27;
+  END AS issue
+  FROM live_intervals
+),
+lv AS (
+  SELECT goods_id, live_date,
+         CASE WHEN MAX(CASE WHEN influencer = &#x27;李佳琦&#x27; THEN 1 ELSE 0 END) = 1
+              THEN &#x27;李佳琦&#x27; ELSE &#x27;二梯队达播&#x27; END AS expert_name
+  FROM live_checked LATERAL VIEW EXPLODE(SPLIT(&#x27;2025-05-01,2025-05-02,2025-05-03,2025-05-04,2025-05-05,2025-05-06,2025-05-07,2025-05-08,2025-05-09,2025-05-10,2025-05-11,2025-05-12,2025-05-13,2025-05-14,2025-05-15,2025-05-16,2025-05-17,2025-05-18,2025-05-19,2025-05-20,2025-05-21,2025-05-22,2025-05-23,2025-05-24,2025-05-25,2025-05-26,2025-05-27,2025-05-28,2025-05-29,2025-05-30,2025-05-31&#x27;, &#x27;,&#x27;)) d AS live_date
+  WHERE issue IS NULL AND live_date BETWEEN first_date AND last_date
+  GROUP BY goods_id, live_date
+),
+sl AS (SELECT DISTINCT CAST(sub_order AS STRING) AS sub_order FROM proya_dataworks.dwd_bly_tmall_tmht_bly_tm_daylive_self_calrefund_s_d ),
+o5 AS (
+  SELECT o.*, CASE WHEN sl.sub_order IS NOT NULL THEN &#x27;自播&#x27; ELSE COALESCE(lv.expert_name, &#x27;货架&#x27;) END AS channel, 1.0 - o.refund_frac AS keep, 1 AS k,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN 1 ELSE 0 END AS has_purchase_qty,
+         CASE WHEN qty &gt;= 1 AND qty = FLOOR(qty) THEN qty ELSE 1.0 END AS purchase_qty
+  FROM o4 o LEFT JOIN lv ON o.goods_id = lv.goods_id AND o.pay_date = lv.live_date LEFT JOIN sl ON o.oid = sl.sub_order
+),
+p0 AS (
+  SELECT REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm, (CASE WHEN CAST(retail_price AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(retail_price AS DOUBLE) END) AS retail_price, (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) AS product_cost,
+         (CASE WHEN TRIM(CAST(product_type AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(product_type AS STRING)) END) AS product_type, (CASE WHEN TRIM(CAST(single_name_summary AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(single_name_summary AS STRING)) END) AS sku, (CASE WHEN TRIM(CAST(series AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(series AS STRING)) END) AS series,
+         (CASE WHEN TRIM(CAST(third_category AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(third_category AS STRING)) END) AS third_category,
+         ROW_NUMBER() OVER (PARTITION BY REGEXP_REPLACE(TRIM(CAST(product_code AS STRING)), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;)
+                            ORDER BY CASE WHEN LOWER(COALESCE(CAST(deleted AS STRING), &#x27;false&#x27;)) = &#x27;true&#x27; THEN 1 ELSE 0 END ASC, CASE WHEN (CASE WHEN CAST(product_cost AS STRING) RLIKE &#x27;^-?[0-9]+([.][0-9]+)?([eE]-?[0-9]+)?$&#x27; THEN CAST(product_cost AS DOUBLE) END) IS NULL THEN 1 ELSE 0 END ASC) AS rn
+  FROM proya_dataworks_dev.tmp_standard_product_data WHERE (brand IS NULL OR brand = &#x27;Proya&#x27;)
+),
+p1 AS (
+  SELECT code_norm, retail_price, product_cost, sku, series, third_category,
+         CASE WHEN product_type IN (&#x27;赠品&#x27;, &#x27;小样&#x27;, &#x27;中样&#x27;, &#x27;物料&#x27;) OR SUBSTR(code_norm, 1, 2) IN (&#x27;70&#x27;) THEN &#x27;gift&#x27;
+              WHEN product_type IN (&#x27;正装&#x27;, &#x27;自组套装&#x27;, &#x27;套装&#x27;) OR retail_price &gt; 0 THEN &#x27;main&#x27; ELSE &#x27;unknown&#x27; END AS prole
+  FROM p0 WHERE rn = 1
+),
+rules_distinct AS (
+  SELECT DISTINCT TRIM(final_code_combination) AS combination,
+         (CASE WHEN TRIM(CAST(main_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(main_product_code AS STRING)) END) AS main_codes, (CASE WHEN TRIM(CAST(gift_product_code AS STRING)) IN (&#x27;&#x27;, &#x27;#N/A&#x27;, &#x27;#REF!&#x27;, &#x27;#DIV/0!&#x27;, &#x27;/&#x27;, &#x27;无&#x27;, &#x27;nan&#x27;, &#x27;NULL&#x27;, &#x27;null&#x27;) THEN NULL ELSE TRIM(CAST(gift_product_code AS STRING)) END) AS gift_codes
+  FROM proya_a.ods_feishu_mechanism_texture_gift WHERE (final_code_combination IS NOT NULL)
+),
+rules AS (
+  SELECT combination, MAX(main_codes) AS main_codes, MAX(gift_codes) AS gift_codes
+  FROM rules_distinct GROUP BY combination HAVING COUNT(1) = 1
+),
+order_roles AS (
+  SELECT o.oid, CASE WHEN r.combination IS NULL THEN o.product_codes ELSE r.main_codes END AS codes,
+         CASE WHEN r.combination IS NOT NULL THEN &#x27;main&#x27; END AS mapped_role
+  FROM o5 o LEFT JOIN rules r ON o.product_codes = r.combination
+  UNION ALL
+  SELECT o.oid, r.gift_codes AS codes, &#x27;gift&#x27; AS mapped_role
+  FROM o5 o JOIN rules r ON o.product_codes = r.combination WHERE r.gift_codes IS NOT NULL
+),
+it0 AS (
+  SELECT o.oid, o.mapped_role, REGEXP_REPLACE(TRIM(code), &#x27;[-_][0-9]+$&#x27;, &#x27;&#x27;) AS code_norm
+  FROM order_roles o LATERAL VIEW EXPLODE(SPLIT(REGEXP_REPLACE(o.codes, &#x27;[|]&#x27;, &#x27;,&#x27;), &#x27;,&#x27;)) e AS code
+  WHERE o.codes IS NOT NULL
+),
+it1 AS (
+  SELECT i.oid, i.code_norm, i.mapped_role, p.prole AS old_role, COALESCE(i.mapped_role, p.prole, &#x27;unmatched&#x27;) AS prole, p.retail_price, p.product_cost,
+         p.sku, p.series, p.third_category
+  FROM it0 i LEFT JOIN p1 p ON i.code_norm = p.code_norm
+),
+gift AS (SELECT oid, SUM(COALESCE(product_cost, 0.0)) AS gift_cost_order FROM it1 WHERE prole = &#x27;gift&#x27; GROUP BY oid),
+mainw AS (
+  SELECT oid, AVG(retail_price) AS avg_rp, COUNT(1) AS n_main,
+         MAX(CASE WHEN mapped_role IS NOT NULL THEN 1 ELSE 0 END) AS has_gift_mapping
+  FROM it1 WHERE prole = &#x27;main&#x27; GROUP BY oid
+),
+it2 AS (
+  SELECT i.oid, i.code_norm, i.retail_price, i.product_cost, i.sku, i.series, i.third_category,
+         COALESCE(i.retail_price, mw.avg_rp, 1.0) AS w_raw, 1 AS k
+  FROM it1 i JOIN mainw mw ON i.oid = mw.oid WHERE i.prole = &#x27;main&#x27;
+),
+wsum AS (SELECT oid, SUM(w_raw) AS ws, COUNT(1) AS n_main FROM it2 GROUP BY oid),
+cr AS (
+  SELECT 1 AS k, PERCENTILE_APPROX(product_cost / retail_price, 0.5) AS cost_rate
+  FROM it2 WHERE product_cost IS NOT NULL AND retail_price &gt; 0
+),
+it3a AS (
+  SELECT i.oid, i.code_norm, o.pay_date, o.keep, o.channel, o.goods_id, i.sku, i.series, i.third_category, o.purchase_qty,
+         i.retail_price, i.product_cost, CASE WHEN ws.ws &gt; 0 THEN i.w_raw / ws.ws ELSE 1.0 / ws.n_main END AS w,
+         COALESCE(o.total_amount, 0.0) AS total_amount, COALESCE(o.paid_src, 0.0) AS paid_src,
+         o.commission, o.platform_funded, o.pfee_o, COALESCE(g.gift_cost_order, 0.0) AS gift_cost_order,
+         cr.cost_rate
+  FROM it2 i JOIN wsum ws ON i.oid = ws.oid JOIN o5 o ON i.oid = o.oid
+  LEFT JOIN gift g ON i.oid = g.oid JOIN cr ON i.k = cr.k
+),
+it3 AS (
+  SELECT oid, code_norm, pay_date, keep, channel, goods_id, sku, series, third_category, w, purchase_qty,
+         total_amount * w AS sales, paid_src * w AS paid, commission * w AS comm, platform_funded * w AS pfund,
+         gift_cost_order * w AS gift_cost, pfee_o * w AS pfee,
+         COALESCE(product_cost, retail_price * cost_rate) * purchase_qty AS cogs,
+         COALESCE(retail_price * purchase_qty, total_amount * w) AS retail
+  FROM it3a
+)
+, ord_sku AS (SELECT distinct oid,sku from it3 where keep&gt;0 and sku in (&#x27;红宝石面霜&#x27;,&#x27;双抗精华&#x27;,&#x27;双抗面膜&#x27;,&#x27;源力面膜&#x27;)),
+summary AS (SELECT DISTINCT i.oid FROM it1 i WHERE i.prole=&#x27;gift&#x27;)
+SELECT s.sku,count(*) seen,sum(case when o.product_codes rlike &#x27;[|,]&#x27; then 1 else 0 end) multiple_codes,
+sum(case when r.combination is not null then 1 else 0 end) mechanism_hit,
+sum(case when r.gift_codes is not null then 1 else 0 end) listed_gift,
+sum(case when v.oid is not null then 1 else 0 end) parsed_gift,
+sum(case when g.gift_cost_order&gt;0 then 1 else 0 end) positive_gift
+FROM ord_sku s JOIN o5 o ON s.oid=o.oid LEFT JOIN rules r ON o.product_codes=r.combination
+LEFT JOIN summary v ON v.oid=s.oid LEFT JOIN gift g ON g.oid=s.oid GROUP BY s.sku ORDER BY s.sku LIMIT 4;</pre></details>
+</section>
+<h2 id="scope">订单快照的覆盖率跨年变化很大</h2>
+<p><a href="../06_2024%E8%AE%A2%E5%8D%95%E5%BF%AB%E7%85%A7%E6%BA%AF%E6%BA%90/%E7%BA%A2%E5%AE%9D%E7%9F%B3%E9%9D%A2%E9%9C%9C%E4%B8%8E%E5%8F%8C%E6%8A%97%E7%B2%BE%E5%8D%8E%E8%AE%A2%E5%8D%95%E6%BA%AF%E6%BA%90.html">查看红宝石面霜与双抗精华的订单溯源</a>。4 月 3 日两款商品在 ERP 有 1,299 笔合格子单；模型订单快照的直接来源命中 0 笔。7 月与 8 月的覆盖恢复可追到同一商家编码下的平台规格 ID 切换。</p>
+<p>以独立 ERP 明细为分母，取珀莱雅淘系店铺 1、支付日落在目标期间的子单，按最新记录去重，保留分摊应收大于 0、交易状态不属于 20 或 80 的非购物金子单。按支付日和子单号与训练订单快照连接。下表的金额均取自同一份 ERP 明细，均为退款扣减前的分摊应收。</p>
+<div class="scroll"><table><thead><tr><th>支付期间</th><th>ERP 子单</th><th>快照命中子单</th><th>子单覆盖</th><th>ERP 应收（亿）</th><th>命中应收（亿）</th><th>金额覆盖</th></tr></thead><tbody><tr><td>2024 年 1–7 月</td><td>12,541,121</td><td>736,252</td><td>5.87%</td><td>21.96</td><td>2.33</td><td>10.62%</td></tr><tr><td>2024 年 8–12 月</td><td>10,868,505</td><td>4,083,663</td><td>37.57%</td><td>19.24</td><td>13.20</td><td>68.61%</td></tr><tr><td>2024 年全年</td><td>23,409,626</td><td>4,819,915</td><td>20.59%</td><td>41.20</td><td>15.53</td><td>37.70%</td></tr><tr><td>2025 年全年</td><td>21,500,641</td><td>10,477,255</td><td>48.73%</td><td>35.84</td><td>35.10</td><td>97.91%</td></tr><tr><td>2026 年 1–9 月</td><td>11,029,910</td><td>4,669,514</td><td>42.34%</td><td>16.70</td><td>16.23</td><td>97.18%</td></tr></tbody></table></div>
+<p><strong>4 月 3 日的零来自输入覆盖。</strong>2024-04-03，ERP 有 38,704 笔符合上述条件的子单、分摊应收 220.14 万元，模型订单快照命中 0 笔。相邻两天分别只命中 1/31,174 和 2/40,542 笔。2024-02-08、02-27 的情况不同，商品日表分别有 1 件和 8 件毛件，退款折算后净件均为 0。</p>
+<p>报告显示的 ERP 匹配率 100% 以已进入模型快照的子单为分母，两种匹配率可以同时成立。当前可确认 2024 年快照对全店成交的代表性明显变化。ERP 比对涵盖店内商品，分母未限定模型可拆主品，仍需追溯快照选单条件，再区分业务范围与抽取遗漏。上述金额覆盖率不能直接用来放大净件数。</p>
+<p>2024 年训练单元有 80 天低于 100 净件，2025 年为 0 天。两年的日中位数分别为 3,311 和 16,183 件。2024 年销量最高的 5 天占全年 55.9%。将这些变化全解释为生意增长，会一并学到覆盖范围的变化。</p>
+<h3>主品、渠道与退款会进一步改变净件数</h3>
+<p>训练取数有 247.73 万笔无主品子单被剔除，逐笔按商品链接回查后，其中 246.18 万笔命中购物金维表（99.37%），其余 15,539 笔待分类。商品编码未匹配主数据的件占比 4.97%，该指标也混有购物金编码。多份主品子单 751,947 笔，其中 357,870 笔（47.6%）未命中主赠机制，沿用商品分类。是否错计需用具体组合及实物清单核对。</p>
+<p>自播子单与订单号的匹配率从 2024 年的 22.5% 变到 2025 年的 87.9%，2026 年 1–9 月为 84.7%。训练期 11,950 条去重达播排期中有 3,277 条商品链接无法映射（27.4%）。2024 年订单达人 ID 和昵称无有效值，达人销量依赖链接与成交区间匹配，渠道占比对匹配规则敏感。</p>
+<p>全量商品日输入按 1 − 净件/毛件计算，2025 年 5 月为 33.45%，2026 年 5 月为 34.40%，2026 年 6 月为 48.80%、9 月为 56.91%。退款归回支付日。预测未来净销量或重放历史截止日时，需要区分当时已知退款和事后结算退款，本次只有归档快照。</p>
+<p class="src">依据　<a href="../../code/price-v10.1/input/data_agg/sku_day.csv">商品日输入</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/data_checks.csv">训练数据检查</a>　·　<a href="../02_2024%E6%B7%98%E7%B3%BB%E8%AE%A2%E5%8D%95%E8%BE%BE%E4%BA%BAID/%E6%8A%BD%E6%9F%A5%E7%BB%93%E6%9E%9C.md">2024 年达人字段</a></p>
+<h2 id="forecast">固定版漏峰，滚动版在大促后持续高估</h2>
+<div class="scroll"><table><thead><tr><th>测试期</th><th>日总量 WAPE</th><th>近 28 日均值 WAPE</th><th>总量偏差</th><th>80% 区间覆盖</th><th>日件数 R²</th></tr></thead><tbody><tr><td>固定 V1 · 1–9 月</td><td>65.1%</td><td>72.2%</td><td>-42.5%</td><td>52.7%</td><td>0.032</td></tr><tr><td>固定 V1 · 1–8 月</td><td>65.0%</td><td>73.1%</td><td>-46.5%</td><td>55.1%</td><td>0.026</td></tr><tr><td>滚动 · 1–8 月</td><td>119.0%</td><td>100.0%</td><td>+55.4%</td><td>40.3%</td><td>-0.098</td></tr><tr><td>V1 · 1–2 月</td><td>41.8%</td><td>38.6%</td><td>+15.2%</td><td>66.1%</td><td>-0.097</td></tr><tr><td>V2 · 3–4 月</td><td>60.3%</td><td>61.7%</td><td>+18.3%</td><td>78.7%</td><td>0.153</td></tr><tr><td>V3 · 5–6 月</td><td>118.1%</td><td>88.4%</td><td>+32.2%</td><td>18.0%</td><td>-0.162</td></tr><tr><td>V4 · 7–8 月</td><td>354.6%</td><td>347.8%</td><td>+354.6%</td><td>0.0%</td><td>-67.212</td></tr></tbody></table></div>
+<p>WAPE 是每日绝对误差之和除以实际总件数，偏差按预测减实际计算。滚动同日历范围相较上一版 WAPE 从 672.5% 降到 119.0%，四折中仅 3–4 月胜过本折近 28 日均值基线。V1 的 1–2 月固定和滚动共用同一次预测。V4 纳入第 27 个单元，7–8 月实销量分母比固定版多约 3,881 件，无法解释几百万件的偏差。</p>
+<div class="scroll"><table><thead><tr><th>2026 年</th><th>固定实际（万件）</th><th>固定预测</th><th>固定偏差</th><th>滚动实际（万件）</th><th>滚动预测</th><th>滚动偏差</th></tr></thead><tbody><tr><td>01 月</td><td>60.05</td><td>80.55</td><td>+34.1%</td><td>60.05</td><td>80.55</td><td>+34.1%</td></tr><tr><td>02 月</td><td>45.70</td><td>41.22</td><td>-9.8%</td><td>45.70</td><td>41.22</td><td>-9.8%</td></tr><tr><td>03 月</td><td>125.22</td><td>102.18</td><td>-18.4%</td><td>125.22</td><td>160.51</td><td>+28.2%</td></tr><tr><td>04 月</td><td>38.62</td><td>23.75</td><td>-38.5%</td><td>38.62</td><td>33.36</td><td>-13.6%</td></tr><tr><td>05 月</td><td>384.74</td><td>45.17</td><td>-88.3%</td><td>384.74</td><td>226.88</td><td>-41.0%</td></tr><tr><td>06 月</td><td>173.17</td><td>95.04</td><td>-45.1%</td><td>173.17</td><td>510.96</td><td>+195.1%</td></tr><tr><td>07 月</td><td>29.05</td><td>41.38</td><td>+42.4%</td><td>29.24</td><td>148.64</td><td>+408.4%</td></tr><tr><td>08 月</td><td>48.33</td><td>54.72</td><td>+13.2%</td><td>48.53</td><td>204.90</td><td>+322.2%</td></tr><tr><td>09 月</td><td>33.13</td><td>55.58</td><td>+67.8%</td><td>—</td><td>—</td><td>—</td></tr></tbody></table></div>
+<p>固定版月度 80% 区间覆盖 1/9，滚动版覆盖 1/8，命中的都是 2 月。V4 的 62 天实际数全部低于预测下界，27 个单元按两月合计全部高估。双抗面膜、盾护防晒分别多报约 77.90 万、47.18 万件，合占该折单元日绝对误差 45.3%。V3 的双抗面膜单独占该折单元日绝对误差 39.6%。</p>
+<p>滚动活动窗口中，80% 区间仅命中 86/204，V4 仅 4/65。滚动 1–8 月活动窗口平均绝对百分比误差为 292.9%，固定同期为 69.9%。这里考核的是活动覆盖单元在窗口内的总销量，重叠窗口可以重复覆盖同一成交，无法用该评分直接验证活动增量或利润。</p>
+<p class="src">依据　<a href="../../runs/rolling_optimization_combined_t4/comparison.json">全期间指标</a>　·　<a href="../../runs/rolling_optimization_combined_t4/rolling/comparison_by_fold.csv">四折与旧版</a>　·　<a href="../../runs/rolling_optimization_combined_t4/rolling/unit_daily.csv">单元逐日回测</a>　·　<a href="../../runs/rolling_optimization_combined_t4/rolling/activity.csv">活动窗口</a></p>
+<h2 id="why">大促爆发日和活动结束后的基准要分别处理</h2>
+<p>5 月 21、27 日两个峰值合计占 2026 年 5 月入模实际净件的 58.3%，贡献当月滚动日总量绝对误差的 59.1%。下表件数单位为万件，区间取滚动 P10–P90。</p>
+<div class="scroll"><table><thead><tr><th>支付日</th><th>入模实际</th><th>固定 V1</th><th>滚动预测</th><th>滚动 80% 区间</th></tr></thead><tbody><tr><td>2026-03-01</td><td>34.30</td><td>4.54</td><td>10.78</td><td>6.17–16.32</td></tr><tr><td>2026-05-21</td><td>124.87</td><td>1.02</td><td>6.06</td><td>2.48–10.63</td></tr><tr><td>2026-05-27</td><td>99.53</td><td>5.58</td><td>28.66</td><td>13.14–48.37</td></tr><tr><td>2026-06-15</td><td>20.70</td><td>5.12</td><td>27.29</td><td>14.00–45.16</td></tr><tr><td>2026-06-18</td><td>22.83</td><td>4.66</td><td>24.92</td><td>12.82–39.94</td></tr></tbody></table></div>
+<p>5 月 21 日已经命中大促阶段首日。按完整商品日输入，当天 124.99 万净件中，120.24 万件归到李佳琦。5 月 27 日未命中任何阶段首日，完整商品日输入中李佳琦约 72.00 万件、二梯队约 33.27 万件。当前达播特征由排期、链接和单元权重生成，强度封顶为 1。排期能告诉模型哪些商品参加，单靠日期和参与商品难以区分常规场和百万件大场。首日与场次量级均需采用预测时已经发布的业务资料。</p>
+<p>活动粒度也出现反向误差。五月 618 排期窗口实际 377.38 万件，滚动预测 210.75 万；六月 618 窗口实际 168.55 万，滚动预测 481.46 万。李佳琦 5 月 21 日活动覆盖单元实际 122.10 万件，窗口预测 4.28 万件。活动覆盖单元和渠道实际成交有不同分母。</p>
+<h3>重放 V3、V4 后验，量化高估在哪一步出现</h3>
+<p>下表为各月日均净件。先用归档输入重建每单元 14 个训练相似日，再每链等距取 40 个后验样本（共 160 个）。第三列是各单元相似日 log1p 净件加权后还原的合计。第四列加入模型对目标日与相似日对数差的一半。第五列按代码的正态观测噪声、反变换和零下限解析求期望。正式值来自 4,000 个抽样预测。</p>
+<div class="scroll"><table><thead><tr><th>月份</th><th>实际日均</th><th>相似日日均</th><th>加模型修正</th><th>再计观测噪声</th><th>正式预测日均</th></tr></thead><tbody><tr><td>5 月</td><td>124,111</td><td>26,057</td><td>41,403</td><td>72,702</td><td>73,186</td></tr><tr><td>6 月</td><td>57,723</td><td>57,466</td><td>97,026</td><td>170,350</td><td>170,319</td></tr><tr><td>7 月</td><td>9,431</td><td>13,039</td><td>27,006</td><td>47,921</td><td>47,948</td></tr><tr><td>8 月</td><td>15,655</td><td>15,627</td><td>37,282</td><td>66,148</td><td>66,097</td></tr></tbody></table></div>
+<p>6 月和 8 月的历史参照已接近实际，主要高估出现在修正和取预测均值之后。另做单项敏感性复算，保持其他输入、后验和相似日不变，仅去掉目标日与相似日之间的趋势差，6 月日均预测从 170,350 降到 80,053，8 月从 66,148 降到 39,856。仅去掉季节差，8 月降到 46,168。分别关闭的影响有交互，不能相加。对数观测噪声会抬升原尺度均值，直接删噪声也会改变预测目标与区间，须用独立样本校准。</p>
+<p class="src">依据　<a href="../../runs/rolling_optimization_combined_t4/rolling/daily.csv">正式逐日预测</a>　·　<a href="../../code/price-v10.1/model/forecast_reference.py">相似日</a>　·　<a href="../../code/price-v10.1/model/forecasting.py">后验预测计算</a>　·　<a href="../04_%E5%A4%A7%E4%BF%83%E7%AA%97%E5%8F%A3%E4%B8%8E%E6%9A%B4%E6%B6%A8%E6%97%A5/%E9%80%90%E6%97%A5%E5%B3%B0%E5%80%BC.csv">阶段首日与实绩</a></p>
+<h2 id="inputs">回测使用了预测日之后才能完整获得的信息</h2>
+<p>训练参数、头尾分层、历史相似日销量及折扣基准按截止日拟合。但测试期的实际到手价低分位、优惠、赠品成本和已发生投放进入特征，部分前置特征还会读取随后 7 天的实际力度。历史排期没有逐版发布时间。报告中的误差描述的是这些执行实绩已知时的表现，真实排期预测还需另外验收。</p>
+<p><strong>链接与单品的权重也随测试期成交更新。</strong>预测面板用到期末为止的 goods_map 件数计算商品链接内占比，再截断训练前缀。只将该映射冻结在预测截止日，重建同一批数据，固定 1–9 月有 216/273 天至少一个单元的达播输入发生变化（2,081 个单元日）；滚动 V2、V3、V4 分别为 49/61、41/61、59/62 天。任一达播变量差异超过 0.000001 计入。这个实验确认了事后信息影响输入，未据此估算其对预测误差的净影响。</p>
+<p>按商品日净件复算，固定 1–9 月和滚动 1–8 月分别覆盖输入快照净件的 97.39%、97.41%，最差单日 2026-05-20 仅 80.55%。这是快照内部商品归入单元的比例。ERP 分母揭示的订单覆盖问题发生在更上游。</p>
+<p class="src">依据　<a href="../../code/price-v10.1/model/agg.py">链接权重分母</a>　·　<a href="../../code/price-v10.1/model/features.py">实际力度与投放</a>　·　<a href="../../code/price-v10.1/model/promo_math.py">前置项</a>　·　<a href="../../runs/rolling_optimization_combined_t4/fixed/coverage.csv">未入模销量</a></p>
+<h2 id="profit">佣金断档、花费未归集和活动重叠影响利润结论</h2>
+<h3>订单快照连续 23 个月没有可用佣金</h3>
+<p>在本次使用的淘系订单快照里，2024-01 至 2025-11 所有支付月的佣金字段都全为空，有效达人 ID 或昵称的行数也为 0。2025-12 只有 1,655 行有佣金值。取数逻辑仅在订单有达人字段、佣金为空时按默认率补佣，两者都空会记为 0。达播销量可由销售区间匹配得到，佣金补值却依赖订单达人字段，这两条路径产生了“有达播销量、缺佣金成本”的结果。</p>
+<div class="scroll"><table><thead><tr><th>支付期间</th><th>快照订单行</th><th>佣金非空行</th><th>字段覆盖</th><th>有达人信息行</th><th>商品日佣金（元）</th></tr></thead><tbody><tr><td>2024 年</td><td>7,800,475</td><td>0</td><td>0.000%</td><td>0</td><td>0</td></tr><tr><td>2025 年</td><td>17,512,348</td><td>1,655</td><td>0.009%</td><td>1,655</td><td>5,743</td></tr><tr><td>2026 年 1–9 月</td><td>9,098,395</td><td>4,716,839</td><td>51.843%</td><td>4,716,839</td><td>231,656,105</td></tr></tbody></table></div>
+<p>V1 两年归因给“全部达播”的增量利润约 30.80 亿元，额外佣金列为 0；“全部活动”增量利润 32.56 亿元，额外佣金仅 5,310 元。缺失金额需由渠道结算或佣金账单补证。2026 年费率与活动结构不同，直接将其乘回历史销量会引入新的假设。</p>
+<h3>投放与固定投入的口径没有闭合</h3>
+<p>V1 训练期 4.41 亿元投放花费未匹配到建模单元，占 41.3%。红宝石套装、双抗套装、早C晚A 三项合计占未匹配花费 63.1%。已匹配到单元的达播花费中，另有李佳琦 4,899.49 万元、二梯队 1,051.56 万元发生在相应单元无达播信号的日期，未归入任何达播活动。坑位费表缺失，报告仍扣除了成功匹配的达播花费 6,137.14 万元。需要按合同、服务期间和结算账单核对，上述数字不能直接作为应补扣的利润差额。</p>
+<p>优惠券表只有表头，平台承担优惠的关键词配置为空，商品日平台补贴全期为 0。SKU 成本采用当前商品主数据；历史成本变动和真实补贴金额仍需财务数据。普通广告合成一个媒体变量，现有广告响应曲线只能解释已匹配的合计投放。</p>
+<h3>报告中的利润有三种不同口径</h3>
+<p>378 个单项活动中 330 个与至少一个其他活动重叠。逐项利润之和 82.20 亿元；将全部活动一起移除，联合反事实为 32.56 亿元。全部活动的单品利润相加为 33.18 亿元，与联合行相差恰好 6,137.14 万元，原因是固定费用只从活动合计扣除，尚未分摊到单品。长尾 SKU 又按活动窗口的净件占比分摊单元增量。单品利润适合标作“扣活动固定成本前”。</p>
+<p>联合反事实估计增量 2,919.31 万件，占活动窗口实际 3,271.30 万件的 89.2%。反事实计算将相对响应乘回实际销量，销量分解也以实际为锚，因此分项可以精确对齐实际。这个对账没有提供“取消活动”情形的实测真值。独立的活动窗口销量回测验证的是总销量，无法据此验证 89.2% 的增量比例。</p>
+<p>赠品变量在 2024、2025 年各仅 4/26 个单元非零，共同系数 90% 区间为 −0.085 至 +0.038。同品类联动也需谨慎解释。同品类其他单元折扣的系数均值为 +0.142，90% 区间 +0.087 至 +0.200，方向与“蚕食”标签相反；共同促销与流量是待区分的解释。直降 VIF 在单元内最高 16.1。26 个单元中 24 个的利润最高值落在扫描上界 1.5 倍，其余 2 个落在 0 倍；当前扫描没有识别出内部最优力度。</p>
+<p class="src">依据　<a href="../../runs/rolling_optimization_combined_t4/official/activity_incremental.csv">活动增量与成本分项</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/sku_incremental_all.csv">单品利润</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/expense_unmatched.csv">投放未匹配明细</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/depth_response.csv">力度扫描</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/nonmedia_coef.csv">系数与区间</a>　·　<a href="../../code/price-v10.1/data_fetch/mc_sql.py">佣金提取规则</a></p>
+<h2 id="diag">首页拟合指标和图中的预测区间需要修正标注</h2>
+<p>首页“拟合 R²（全店）0.95”取自 Meridian national 的 0.945289；本模型输入 KPI 为每单元 log1p(净件数)。将 fit_daily 的 26 个单元按日汇总，在报告图实际展示的净件尺度重算，训练期 R² 为 <strong>0.274</strong>，WAPE 为 <strong>86.7%</strong>。同期预测总量仅高 1.0%，原因是日误差正负相抵。2024 年总量低估 45.5%，2025 年总量高估 19.3%。官方 MAPE 为无穷大，数据里存在零销量。</p>
+<p>训练期 2024-10-21 实际 336.02 万件、拟合 24.11 万；2025-10-20 实际 449.99 万、拟合 98.18 万。训练期全店图将各单元 P10 与 P90 分别相加，分位数一般不具可加性，该阴影未给出有效的全店 80% 区间。2026 年回测则先按后验样本汇总，再取分位，回测区间失准反映实际覆盖不足。</p>
+<p>采样和文件完整性通过复核。16 份输入和 27 份模型源码匹配运行清单 SHA-256，正式采样每折 4 链、每链保留 1,000 个样本。四折 R-hat 最大值在 1.011–1.022 之间，预测公式与参考实现抽查的最大绝对差均为 1.91×10⁻⁶。检查通过说明所报告的计算口径可复现。</p>
+<p>商品日表无重复的单品×日期键，无空单品，净件均未超过毛件；五渠道相加与净件最大差小于 0.000001 件。日、月实际件数对平，各单元预测均值加总到日总量的最大差低于 0.38 件，可由输出精度解释。上述差异不足以解释本次预测偏差。</p>
+<p class="src">依据　<a href="../../runs/rolling_optimization_combined_t4/official/fit_daily.csv">训练期单元日拟合</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/predictive_accuracy.csv">Meridian 指标</a>　·　<a href="../../runs/rolling_optimization_combined_t4/official/model_review.csv">健康检查</a>　·　<a href="../../code/price-v10.1/model/report.py">全店拟合图与指标取值</a>　·　<a href="../../runs/rolling_optimization_combined_t4/run_manifest.json">运行归档清单</a></p>
+<h2 id="action">处理顺序与验收依据</h2>
+<ol><li><b>数据侧先对齐 2024 年训练分母。</b>按月、商品链接和渠道找回 ERP 已收录而快照未命中的子单，拆开正装、组合、赠品与明确排除项。交付 ERP → 订单快照 → 可拆主品 → 入模净件的对账表，再决定补取、缩窗或分时期建模。4 月 2–4 日及 5 月 20 日适合作为首批回验日。</li>
+<li><b>财务侧补齐佣金和投放结算。</b>优先拉取 2024 年、2025 年 1–11 月达人月账单与头部大场账单，核对佣金、坑位费、跨日达播费及套装花费。保留未归集余额，重新出具活动合计与 SKU 利润桥接表。</li>
+<li><b>预测侧建立一套真正事前的回测。</b>固定各截止日的排期版本、商品链接映射、计划价赠及投放预算，补充预售支付节点、直播场次级别、当时可见的预约或预热量。保留实绩输入回放作参照，分别报告使用计划输入与使用实绩输入的误差。</li>
+<li><b>分开验收峰值和常态日。</b>同折比较现版、仅相似日、加趋势季节修正、再加观测噪声各步。分别检查 5 月两个峰值、6 月普通日和 7–8 月各单元，以及 80% 区间覆盖。已用于诊断的 2026 年 1–8 月属于开发证据，正式验收留出后续未参与调参的月份。</li>
+<li><b>报告侧先纠正可直接核实的口径。</b>首页并列列出 Meridian 指标、训练期净件 R²、样本外 WAPE 和覆盖率；训练期全店区间按样本重算。利润页同时列已扣成本、未归集成本及 SKU 固定成本差额。对增量效果安排可比活动、留出组或实验作外部验证。</li></ol>
+<h2 id="evidence">逐月数据、SQL 与重放方法</h2>
+<p>审计日期 2026-11-26。训练使用 2024-01-01 至 2025-12-31 的 26 个单元，固定模型测试至 2026-09-30；四个滚动窗口测试至 2026-08-31。模型提交 2281b81，数据源为该运行归档的 2026-11-16 订单快照，独立 ERP 选择项目已有核查使用的 20261121 分区。核对使用支付日及子单号，两个快照有 5 天版本差，且 ERP 采用明确的审计选单范围。模型数据和原报告保留原样。</p>
+<details><summary>33 个月 ERP 子单与分摊应收覆盖</summary><div class="scroll"><table><thead><tr><th>支付期间</th><th>ERP 子单</th><th>快照命中子单</th><th>子单覆盖</th><th>ERP 应收（亿）</th><th>命中应收（亿）</th><th>金额覆盖</th></tr></thead><tbody><tr><td>2024-01</td><td>1,229,909</td><td>18,240</td><td>1.48%</td><td>2.30</td><td>0.07</td><td>3.16%</td></tr><tr><td>2024-02</td><td>1,084,497</td><td>8,800</td><td>0.81%</td><td>1.76</td><td>0.03</td><td>1.93%</td></tr><tr><td>2024-03</td><td>2,148,238</td><td>206,816</td><td>9.63%</td><td>4.54</td><td>0.69</td><td>15.11%</td></tr><tr><td>2024-04</td><td>1,361,630</td><td>11,791</td><td>0.87%</td><td>1.29</td><td>0.03</td><td>2.51%</td></tr><tr><td>2024-05</td><td>4,484,781</td><td>437,626</td><td>9.76%</td><td>8.67</td><td>1.38</td><td>15.97%</td></tr><tr><td>2024-06</td><td>1,535,250</td><td>23,059</td><td>1.50%</td><td>2.62</td><td>0.07</td><td>2.57%</td></tr><tr><td>2024-07</td><td>696,816</td><td>29,920</td><td>4.29%</td><td>0.78</td><td>0.06</td><td>7.16%</td></tr><tr><td>2024-08</td><td>993,019</td><td>158,218</td><td>15.93%</td><td>1.26</td><td>0.35</td><td>27.89%</td></tr><tr><td>2024-09</td><td>1,222,608</td><td>259,747</td><td>21.25%</td><td>1.13</td><td>0.73</td><td>64.01%</td></tr><tr><td>2024-10</td><td>5,937,039</td><td>2,458,849</td><td>41.42%</td><td>12.18</td><td>8.29</td><td>68.04%</td></tr><tr><td>2024-11</td><td>1,730,174</td><td>796,335</td><td>46.03%</td><td>3.34</td><td>2.61</td><td>77.92%</td></tr><tr><td>2024-12</td><td>985,665</td><td>410,514</td><td>41.65%</td><td>1.32</td><td>1.23</td><td>93.14%</td></tr><tr><td>2025-01</td><td>944,959</td><td>577,975</td><td>61.16%</td><td>1.91</td><td>1.85</td><td>96.55%</td></tr><tr><td>2025-02</td><td>1,245,449</td><td>395,214</td><td>31.73%</td><td>1.28</td><td>1.23</td><td>95.90%</td></tr><tr><td>2025-03</td><td>1,843,018</td><td>1,139,015</td><td>61.80%</td><td>3.81</td><td>3.70</td><td>96.89%</td></tr><tr><td>2025-04</td><td>1,164,246</td><td>414,650</td><td>35.62%</td><td>1.28</td><td>1.22</td><td>95.16%</td></tr><tr><td>2025-05</td><td>3,773,206</td><td>2,030,055</td><td>53.80%</td><td>7.35</td><td>7.24</td><td>98.52%</td></tr><tr><td>2025-06</td><td>1,711,315</td><td>964,879</td><td>56.38%</td><td>3.22</td><td>3.16</td><td>98.38%</td></tr><tr><td>2025-07</td><td>793,661</td><td>235,866</td><td>29.72%</td><td>0.69</td><td>0.64</td><td>93.26%</td></tr><tr><td>2025-08</td><td>1,145,796</td><td>476,837</td><td>41.62%</td><td>1.35</td><td>1.30</td><td>96.18%</td></tr><tr><td>2025-09</td><td>1,058,029</td><td>312,136</td><td>29.50%</td><td>0.92</td><td>0.87</td><td>94.82%</td></tr><tr><td>2025-10</td><td>5,353,700</td><td>2,756,571</td><td>51.49%</td><td>9.55</td><td>9.49</td><td>99.35%</td></tr><tr><td>2025-11</td><td>1,536,416</td><td>841,316</td><td>54.76%</td><td>3.43</td><td>3.39</td><td>98.84%</td></tr><tr><td>2025-12</td><td>930,846</td><td>332,741</td><td>35.75%</td><td>1.05</td><td>1.01</td><td>96.14%</td></tr><tr><td>2026-01</td><td>941,020</td><td>414,655</td><td>44.06%</td><td>1.31</td><td>1.27</td><td>96.95%</td></tr><tr><td>2026-02</td><td>856,717</td><td>304,750</td><td>35.57%</td><td>0.98</td><td>0.95</td><td>96.90%</td></tr><tr><td>2026-03</td><td>1,219,487</td><td>712,852</td><td>58.46%</td><td>2.26</td><td>2.22</td><td>97.96%</td></tr><tr><td>2026-04</td><td>732,096</td><td>281,614</td><td>38.47%</td><td>0.82</td><td>0.77</td><td>94.41%</td></tr><tr><td>2026-05</td><td>3,378,831</td><td>1,466,486</td><td>43.40%</td><td>5.53</td><td>5.43</td><td>98.23%</td></tr><tr><td>2026-06</td><td>1,356,998</td><td>677,937</td><td>49.96%</td><td>3.44</td><td>3.40</td><td>98.65%</td></tr><tr><td>2026-07</td><td>613,637</td><td>212,972</td><td>34.71%</td><td>0.58</td><td>0.55</td><td>94.77%</td></tr><tr><td>2026-08</td><td>1,009,026</td><td>359,425</td><td>35.62%</td><td>1.01</td><td>0.97</td><td>95.49%</td></tr><tr><td>2026-09</td><td>922,098</td><td>238,823</td><td>25.90%</td><td>0.77</td><td>0.68</td><td>88.44%</td></tr></tbody></table></div></details>
+<details><summary>33 个月订单快照的佣金字段覆盖</summary><div class="scroll"><table><thead><tr><th>支付月</th><th>订单行</th><th>佣金非空</th><th>佣金非零</th><th>原始佣金（元）</th><th>达人字段有效行</th></tr></thead><tbody><tr><td>2024-01</td><td>22,411</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-02</td><td>29,447</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-03</td><td>293,122</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-04</td><td>13,983</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-05</td><td>628,356</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-06</td><td>48,283</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-07</td><td>49,759</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-08</td><td>259,973</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-09</td><td>445,373</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-10</td><td>3,946,520</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-11</td><td>1,310,040</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2024-12</td><td>753,208</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-01</td><td>823,966</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-02</td><td>577,068</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-03</td><td>1,582,249</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-04</td><td>527,631</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-05</td><td>3,531,188</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-06</td><td>1,526,296</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-07</td><td>325,186</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-08</td><td>650,928</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-09</td><td>467,088</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-10</td><td>5,333,177</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-11</td><td>1,543,091</td><td>0</td><td>0</td><td>空</td><td>0</td></tr><tr><td>2025-12</td><td>624,480</td><td>1,655</td><td>1,641</td><td>5,973.32</td><td>1,655</td></tr><tr><td>2026-01</td><td>718,520</td><td>420,730</td><td>402,804</td><td>10,168,054.23</td><td>420,730</td></tr><tr><td>2026-02</td><td>575,957</td><td>309,788</td><td>296,853</td><td>1,924,644.54</td><td>309,788</td></tr><tr><td>2026-03</td><td>1,196,906</td><td>701,384</td><td>669,890</td><td>27,261,041.28</td><td>701,384</td></tr><tr><td>2026-04</td><td>498,163</td><td>288,964</td><td>280,687</td><td>2,000,353.09</td><td>288,964</td></tr><tr><td>2026-05</td><td>2,961,065</td><td>1,487,887</td><td>1,437,654</td><td>153,034,584.47</td><td>1,487,887</td></tr><tr><td>2026-06</td><td>1,470,060</td><td>674,278</td><td>644,110</td><td>33,355,238.76</td><td>674,278</td></tr><tr><td>2026-07</td><td>399,069</td><td>219,647</td><td>211,008</td><td>1,422,191.06</td><td>219,647</td></tr><tr><td>2026-08</td><td>753,773</td><td>368,320</td><td>352,979</td><td>3,609,100.97</td><td>368,320</td></tr><tr><td>2026-09</td><td>524,882</td><td>245,841</td><td>234,920</td><td>1,528,069.69</td><td>245,841</td></tr></tbody></table></div></details>
+<details><summary>ERP 可比子单与订单快照覆盖 SQL</summary><pre>WITH erp0 AS (
+ SELECT substr(pay_time,1,10) dt,cast(oid AS string) oid,trim(cast(goods_id AS string)) goods_id, trade_status,cast(share_amount AS double) paid,
+ row_number() over(partition by shop_no,oid order by sync_modified desc,id desc) rn
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND shop_no=&#x27;1&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;)
+ AND substr(pay_time,1,10) BETWEEN &#x27;2024-01-01&#x27; AND &#x27;2026-09-30&#x27; AND oid IS NOT NULL
+), wallet AS (
+ SELECT DISTINCT trim(cast(goods_id AS string)) goods_id FROM proya_dataworks.dim_multi_tmall_gwj_s WHERE brand=&#x27;珀莱雅&#x27;
+), e AS (
+ SELECT e0.dt,e0.oid,e0.paid FROM erp0 e0 LEFT JOIN wallet w ON e0.goods_id=w.goods_id
+ WHERE e0.rn=1 AND e0.paid&gt;0 AND e0.trade_status NOT IN (20,80) AND w.goods_id IS NULL
+), m AS (
+ SELECT DISTINCT substr(pay_time,1,10) dt,oid FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116
+ WHERE pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2026-09&#x27; AND substr(pay_time,1,7)=pm AND oid IS NOT NULL AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;)
+), d AS (
+ SELECT e.dt,count(*) erp_n,count(m.oid) both_n,sum(e.paid) erp_paid,sum(case when m.oid is not null then e.paid else 0 end) matched_paid
+ FROM e LEFT JOIN m ON e.dt=m.dt AND e.oid=m.oid GROUP BY e.dt
+)
+SELECT period, sum(erp_n) erp_n,sum(both_n) both_n,round(sum(erp_paid),2) erp_paid,round(sum(matched_paid),2) matched_paid
+FROM (SELECT substr(dt,1,7) period,erp_n,both_n,erp_paid,matched_paid FROM d UNION ALL SELECT dt period,erp_n,both_n,erp_paid,matched_paid FROM d WHERE dt IN (&#x27;2024-04-02&#x27;,&#x27;2024-04-03&#x27;,&#x27;2024-04-04&#x27;,&#x27;2024-05-20&#x27;,&#x27;2024-10-21&#x27;,&#x27;2025-04-03&#x27;,&#x27;2026-04-03&#x27;)) t
+GROUP BY period ORDER BY period LIMIT 100;
+</pre></details>
+<details><summary>佣金与达人字段覆盖 SQL</summary><pre>WITH v AS (
+ SELECT pm,substr(pay_time,1,10) dt,tot_comsn_amt amt,
+ CASE WHEN lower(trim(talent_id)) NOT IN (&#x27;&#x27;,&#x27;0&#x27;,&#x27;-&#x27;,&#x27;null&#x27;,&#x27;none&#x27;,&#x27;nan&#x27;,&#x27;未知&#x27;) OR lower(trim(talent_nm)) NOT IN (&#x27;&#x27;,&#x27;0&#x27;,&#x27;-&#x27;,&#x27;null&#x27;,&#x27;none&#x27;,&#x27;nan&#x27;,&#x27;未知&#x27;) THEN 1 ELSE 0 END AS tagged
+ FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116
+ WHERE pm BETWEEN &#x27;2024-01&#x27; AND &#x27;2026-09&#x27;
+ AND substr(pay_time,1,7)=pm AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+)
+SELECT pm,count(*) row_n, count(amt) filled,sum(case when amt&lt;&gt;0 then 1 else 0 end) nonzero_amt,
+round(sum(amt),2) raw_amount,sum(tagged) valid_talent, count(distinct dt) dates_n,
+sum(case when dt=&#x27;2024-04-03&#x27; then 1 else 0 end) apr3
+FROM v GROUP BY pm ORDER BY pm LIMIT 100;
+</pre></details>
+<details><summary>七个支付日未经商品、状态过滤的 ERP 对照 SQL</summary><pre>WITH e AS (
+ SELECT DISTINCT substr(pay_time,1,10) dt,shop_no,cast(oid as string) oid
+ FROM proya_dataworks.dwd_multi_multi_erp_ys_orders_s_d
+ WHERE ds=&#x27;20261121&#x27; AND brand=&#x27;珀莱雅&#x27; AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+ AND substr(pay_time,1,10) IN (&#x27;2024-04-02&#x27;,&#x27;2024-04-03&#x27;,&#x27;2024-04-04&#x27;,&#x27;2024-05-20&#x27;,&#x27;2024-10-21&#x27;,&#x27;2025-04-03&#x27;,&#x27;2026-04-03&#x27;)
+), m AS (
+ SELECT DISTINCT substr(pay_time,1,10) dt,cast(oid as string) oid
+ FROM proya_a.tmp_wxf_mmm_orders_v101_refresh_20261116
+ WHERE pm IN (&#x27;2024-04&#x27;,&#x27;2024-05&#x27;,&#x27;2024-10&#x27;,&#x27;2025-04&#x27;,&#x27;2026-04&#x27;) AND platform_name IN (&#x27;淘宝&#x27;,&#x27;天猫&#x27;) AND oid IS NOT NULL
+ AND substr(pay_time,1,10) IN (&#x27;2024-04-02&#x27;,&#x27;2024-04-03&#x27;,&#x27;2024-04-04&#x27;,&#x27;2024-05-20&#x27;,&#x27;2024-10-21&#x27;,&#x27;2025-04-03&#x27;,&#x27;2026-04-03&#x27;)
+)
+SELECT coalesce(e.dt,m.dt) dt,e.shop_no, count(e.oid) erp_n,count(m.oid) snapshot_n,sum(case when m.oid is not null and e.oid is not null then 1 else 0 end) both_n
+FROM e FULL OUTER JOIN m ON e.dt=m.dt AND e.oid=m.oid
+GROUP BY coalesce(e.dt,m.dt),e.shop_no ORDER BY dt,erp_n DESC LIMIT 300;
+</pre></details>
+<details><summary>模型回放脚本 · 相似日、趋势、季节及观测噪声</summary><p>在项目根目录设置 PYTHONPATH=code/price-v10.1，使用 Meridian 2.2.0、CPU、JAX 后端读取归档检查点。结果为每链每隔 25 个样本取 1 个样本。各项敏感性只移除与相似日的对应差异，保留历史相似日的选择与权重。</p><pre>import sys,gzip,pickle,pathlib,os
+import numpy as np,pandas as pd
+from model import agg,forecasting
+from model.forecast_reference import historical_reference
+root=pathlib.Path.cwd();out=root/&#x27;runs/rolling_optimization_combined_t4&#x27;
+for cut,end in [(&#x27;2026-06-30&#x27;,&#x27;2026-08-31&#x27;),(&#x27;2026-04-30&#x27;,&#x27;2026-06-30&#x27;)]:
+ with gzip.open(out/&#x27;models&#x27;/cut/&#x27;checkpoint.pkl.gz.part000&#x27;,&#x27;rb&#x27;) as fp:mmm,tr,cfg=pickle.load(fp)
+ cfg.source.data_dir=str(root/&#x27;code/price-v10.1/input/data_agg&#x27;)
+ tables=agg.load_tables(cfg,start=&#x27;2024-01-01&#x27;,end=end,all_channels=True);cfg.scope.end=cut
+ p,_,_=forecasting.build_prediction_panel(tables,tr,cfg,end)
+ r=historical_reference(tr,p,14);n=len(tr.dates)
+ post=mmm.inference_data.posterior
+ scale=float(np.asarray(mmm.kpi_transformer.population_scaled_stdev))
+ pop=np.asarray(mmm.input_data.population)
+ out1=[];out2=[]; effect={}
+ control, nonmedia, media=forecasting._scaled_inputs(mmm,tr,p);control=np.asarray(control);nonmedia=np.asarray(nonmedia)
+ cn=p.control_names;nn=p.treatments()[1]
+ def diff(component):
+  return r.apply(component,n)-r.log_units[None]
+
+ for chain in range(4):
+  sub=post.isel(chain=slice(chain,chain+1),draw=slice(0,1000,25))
+  latent=forecasting.latent_outcome(mmm,sub,tr,p)
+  mid=r.apply(latent,n);sd=np.asarray(sub[&#x27;sigma&#x27;]).reshape(len(mid),-1)[:,:,None]*scale*pop[None,:,None]
+  from scipy.special import ndtr
+  scal=scale*pop[None,:,None]
+  components={}
+  for name, idx, vals, param in [
+   (&#x27;season&#x27;,[i for i,j in enumerate(cn) if j.startswith(&#x27;season&#x27;)],control,&#x27;gamma_gc&#x27;),
+   (&#x27;weekday&#x27;,[i for i,j in enumerate(cn) if j.startswith(&#x27;dow&#x27;)],control,&#x27;gamma_gc&#x27;),
+   (&#x27;event&#x27;,[i for i,j in enumerate(cn) if j.startswith(&#x27;ev_&#x27;)],control,&#x27;gamma_gc&#x27;),
+   (&#x27;promodepth&#x27;,[i for i,j in enumerate(nn) if j in (&#x27;x_price&#x27;,&#x27;x_order&#x27;,&#x27;x_gift&#x27;)],nonmedia,&#x27;gamma_gn&#x27;),
+   (&#x27;leadlagcross&#x27;,[i for i,j in enumerate(nn) if j in (&#x27;pre&#x27;,&#x27;post&#x27;,&#x27;cross&#x27;)],nonmedia,&#x27;gamma_gn&#x27;),
+   (&#x27;live&#x27;,[i for i,j in enumerate(nn) if j.startswith(&#x27;x_live&#x27;)],nonmedia,&#x27;gamma_gn&#x27;)]:
+   b=np.asarray(sub[param])[0][:,:,idx];components[name]=diff(np.einsum(&#x27;sgk,gtk-&gt;sgt&#x27;,b,vals[:,:,idx])*scal)
+  trend=forecasting.linear_trend(np.asarray(sub[&#x27;mu_t&#x27;])[0],mmm.model_context.knot_info.knot_locations,len(p.dates)-n,cfg.model.forecast_trend_half_life)
+  components[&#x27;trend&#x27;]=diff(trend[:,None,:]*scal)
+  components[&#x27;ad&#x27;]=mid-r.log_units[None]-sum(components.values())
+  for name,change in components.items():
+   adjusted=mid-change
+   effect.setdefault(name,[]).append((np.exp(adjusted+sd**2/2)*ndtr(adjusted/sd+sd)-ndtr(adjusted/sd)).sum(1))
+  out1.append(np.maximum(np.expm1(mid),0).sum(1))
+  out2.append((np.exp(mid+sd**2/2)*ndtr(mid/sd+sd)-ndtr(mid/sd)).sum(1))
+ for mo in p.dates[n:].to_period(&#x27;M&#x27;).unique():
+  k=p.dates[n:].to_period(&#x27;M&#x27;)==mo
+  print(&#x27;RESULT&#x27;,mo,&#x27;geom ref / mid w correction / obs-noise mean analytical / real&#x27;,np.expm1(r.log_units)[:,k].sum(0).mean(),np.concatenate(out1)[:,k].mean(),np.concatenate(out2)[:,k].mean(),p.money[&#x27;units&#x27;][:,n:][:,k].sum(0).mean(),flush=True)
+
+  print(&#x27;SENS&#x27;,mo,{name:round(np.concatenate(vals)[:,k].mean()) for name,vals in effect.items()},flush=True)
+</pre></details>
+<details><summary>测试期链接映射冻结的复算脚本</summary><pre>import pathlib,numpy as np,pandas as pd,sys
+from model import agg,features,forecasting,preprocess
+from model.formal_run import FOLDS,configure_variant
+from model.config import Config,apply_spec
+root=pathlib.Path.cwd(); path=root/&#x27;runs/rolling_optimization_combined_t4&#x27;
+for cutoff,end in FOLDS:
+ cfg=apply_spec(Config(),&#x27;v10&#x27;);configure_variant(cfg,&#x27;combined&#x27;);cfg.source.data_dir=str(root/&#x27;code/price-v10.1/input/data_agg&#x27;)
+ tables=agg.load_tables(cfg,start=&#x27;2024-01-01&#x27;,end=end,all_channels=True);cfg.scope.end=cutoff
+ tr=features.build(preprocess.build(tables,cfg),tables,cfg)
+ p,_,_=forecasting.build_prediction_panel(tables,tr,cfg,end)
+ a=tables[&#x27;_agg&#x27;][&#x27;goods_map&#x27;]
+ a=a[a[&#x27;_chunk&#x27;].str[:10]&lt;=cutoff].copy(); tables[&#x27;_agg&#x27;]={**tables[&#x27;_agg&#x27;],&#x27;goods_map&#x27;:a}
+ q,_,_=forecasting.build_prediction_panel(tables,tr,cfg,end)
+ n=len(tr.dates);delta=np.stack([(p.x[v][:,n:]-q.x[v][:,n:]) for v in tr.live_vars])
+ print(&#x27;LINKS&#x27;,cutoff,&#x27;future days changed&#x27;,abs(delta).max(axis=(0,1)).__gt__(.000001).sum(),len(p.dates)-n,&#x27;unit-days&#x27;,abs(delta).max(axis=0).__gt__(.000001).sum(),&#x27;max&#x27;,abs(delta).max(),flush=True)
+</pre></details>
+<p class="src">依据　<a href="../../runs/rolling_optimization_combined_t4/report.html">原始正式报告</a>　·　<a href="../../code/price-v10.1/input/data_agg/manifest.json">取数范围与规则</a>　·　<a href="../../runs/rolling_optimization_combined_t4/rolling/monthly.csv">滚动月度区间</a>　·　<a href="../../runs/rolling_optimization_combined_t4/fixed/monthly.csv">固定月度区间</a></p>
+</main></body></html>

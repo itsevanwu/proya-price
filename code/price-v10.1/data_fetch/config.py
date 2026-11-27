@@ -58,10 +58,8 @@ class Config:
             raise ValueError("platforms 和 ad_channel_keywords 不能为空")
         if cfg.live_date_basis not in ("live_date", "transaction_dates"):
             raise ValueError("live_date_basis 只支持 live_date 或 transaction_dates")
-        if cfg.live_date_basis == "transaction_dates" and not all(
-            cfg.tables.get(name) for name in ("live_sales", "erp_detail")
-        ):
-            raise ValueError("成交区间匹配需要配置 live_sales 和 erp_detail")
+        if cfg.live_date_basis == "transaction_dates" and not cfg.tables.get("live_sales"):
+            raise ValueError("成交区间匹配需要配置 live_sales")
         suffixes = list(cfg.channel_cols.values())
         if (len(set(suffixes)) != len(suffixes) or "other" in suffixes
                 or not all(re.fullmatch("[a-z][a-z0-9_]*", s) for s in suffixes)):
