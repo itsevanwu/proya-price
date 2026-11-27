@@ -1,9 +1,9 @@
 export const questions = [
-  { id: "fit", category: "拟合与回测", question: "拟合 R² 很高，为什么还要看回测？" },
-  { id: "checks", category: "数据检查", question: "哪些数据检查项需要优先处理？" },
-  { id: "activity", category: "活动增量", question: "哪个活动的增量利润最高？" },
-  { id: "simulation", category: "反事实模拟", question: "加大优惠力度，利润会更高吗？" },
-  { id: "diagnostics", category: "模型诊断", question: "最大 R-hat 代表什么？" },
+  { id: "fit", category: "销量预测", question: "过去销量对得上，后面的预测就准吗？" },
+  { id: "checks", category: "数据检查", question: "哪些销售和成本记录要先补齐？" },
+  { id: "activity", category: "活动利润", question: "哪场活动带来的额外利润最多？" },
+  { id: "simulation", category: "促销试算", question: "多叠一张券，会多卖也多赚吗？" },
+  { id: "diagnostics", category: "结果可靠性", question: "哪些经营分析结果要谨慎使用？" },
 ] as const;
 
 export type Topic = (typeof questions)[number]["id"];

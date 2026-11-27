@@ -6,6 +6,6 @@ export async function POST(request: Request) {
   const checked = parsePlan(body);
   if ("error" in checked) return Response.json(checked, { status: 400 });
   const result = simulate(checked.plan);
-  if (!result) return Response.json({ error: "窗口或范围没有匹配到演示建模单元。可使用双抗、源力、红宝石、防晒或 ALL。" }, { status: 422 });
+  if (!result) return Response.json({ error: "未找到参与活动的商品，请从下拉列表选择，或检查输入的商品名称。" }, { status: 422 });
   return Response.json(result);
 }

@@ -1,5 +1,7 @@
+import { products } from "./products";
+
 export const model = {
-  version: "Meridian v10.1",
+  version: "分析版本 V1",
   trainStart: "2024-01-01",
   trainEnd: "2025-12-31",
   testStart: "2026-01-01",
@@ -7,11 +9,7 @@ export const model = {
   maxRhat: 1.018,
 };
 
-export const units = [
-  { id: "ruby", name: "红宝石面霜" },
-  { id: "double", name: "双抗精华" },
-  { id: "sunscreen", name: "轻享防晒" },
-] as const;
+export const units = products.map(({ id, name }) => ({ id, name }));
 
 export type Scope = "all" | (typeof units)[number]["id"];
 export type FitMode = "training" | "backtest";
@@ -30,11 +28,12 @@ const dailyMs = 86_400_000;
 function buildSeries(mode: FitMode, scope: Scope, start: string, end: string, fold = 0): FitPoint[] {
   const periodStart = Date.parse(start);
   const totalDays = Math.round((Date.parse(end) - periodStart) / dailyMs) + 1;
-  const profiles = [
-    { level: 1800, scale: 1.00, phase: 0.2, peak: 1.0 },
-    { level: 1490, scale: 0.83, phase: 1.2, peak: 0.8 },
-    { level: 960, scale: 0.60, phase: 2.1, peak: 0.56 },
-  ];
+  const profiles = products.map(({ volume }, index) => ({
+    level: Math.round(volume * 0.86),
+    scale: 0.26 + volume / 2800,
+    phase: 0.2 + index * 0.62,
+    peak: Math.max(0.45, 1.04 - index * 0.05),
+  }));
   const peaks = [[2, 9, 0.85], [3, 8, 0.50], [5, 18, 0.46], [5, 28, 2.55], [6, 18, 3.65], [6, 23, 1.60], [8, 18, 0.9]];
   const sample = scope === "all" ? profiles : [profiles[units.findIndex((unit) => unit.id === scope)]];
 
@@ -104,48 +103,59 @@ export function getPerformance(scope: Scope) {
     trainingMetrics: metrics(training),
     fixedMetrics: metrics(fixed),
     folds: foldWindows.map(([start, end, cutoff], index) => ({
-      name: `第 ${index + 1} 折 · V${index + 1}`, start, end, cutoff,
+      name: `分段核对 ${index + 1}`, start, end, cutoff,
       ...metrics(buildSeries("backtest", scope, start, end, index)),
     })),
   };
 }
 
 export const activities = [
-  { id: "summer", name: "618 夏日焕新", kind: "排期活动", unit: "双抗精华", channel: "天猫自营", period: "06.12 – 06.20", lift: 38_640, profit: 1_286_000 },
-  { id: "brand", name: "品牌会员日", kind: "排期活动", unit: "红宝石面霜", channel: "天猫自营", period: "05.16 – 05.22", lift: 24_850, profit: 763_000 },
-  { id: "live", name: "夏季达人专场", kind: "达人直播", unit: "轻享防晒", channel: "达人直播", period: "06.18 – 06.20", lift: 29_360, profit: -186_000 },
+  { id: "summer", name: "618 夏日焕新", kind: "店铺活动", unit: "双抗精华", channel: "天猫自营", period: "2025.06.12 – 06.20", lift: 38_640, profit: 1_286_000 },
+  { id: "brand", name: "品牌会员日", kind: "店铺活动", unit: "红宝石面霜", channel: "天猫自营", period: "2025.05.16 – 05.22", lift: 24_850, profit: 763_000 },
+  { id: "live", name: "夏季达人专场", kind: "达人直播", unit: "盾护防晒", channel: "达人直播", period: "2025.06.18 – 06.20", lift: 29_360, profit: -186_000 },
+  { id: "spring", name: "春日囤货节", kind: "店铺活动", unit: "双抗面膜", channel: "天猫自营", period: "2024.04.18 – 04.21", lift: 9_410, profit: 165_000 },
+  { id: "newyear", name: "新春礼赠", kind: "店铺活动", unit: "红宝石精华", channel: "天猫自营", period: "2024.01.16 – 01.21", lift: 8_760, profit: 244_000 },
+  { id: "repair", name: "秋日修护季", kind: "店铺活动", unit: "源力精华", channel: "天猫自营", period: "2025.09.08 – 09.14", lift: 16_120, profit: 312_000 },
+  { id: "warmup", name: "双 11 预热", kind: "店铺活动", unit: "红宝石精华", channel: "天猫自营", period: "2025.10.23 – 10.29", lift: 19_870, profit: 506_000 },
+  { id: "essence", name: "双 11 精华专场", kind: "达人直播", unit: "双抗精华", channel: "达人直播", period: "2025.11.04 – 11.11", lift: 35_720, profit: 928_000 },
+  { id: "gifts", name: "冬季礼赠", kind: "店铺活动", unit: "能量面霜", channel: "天猫自营", period: "2025.12.10 – 12.14", lift: 6_270, profit: 148_500 },
+  { id: "membership", name: "88 水乳会员节", kind: "店铺活动", unit: "双抗水", channel: "天猫自营", period: "2025.08.16 – 08.20", lift: 11_830, profit: 208_000 },
+  { id: "winter", name: "年终感谢季", kind: "店铺活动", unit: "红宝石乳", channel: "天猫自营", period: "2024.12.10 – 12.15", lift: 6_910, profit: 101_400 },
+  { id: "care", name: "换季修护直播", kind: "达人直播", unit: "源力面霜", channel: "达人直播", period: "2025.03.07 – 03.09", lift: 5_520, profit: -87_400 },
+  { id: "toner", name: "入秋保湿周", kind: "店铺活动", unit: "红宝石水", channel: "天猫自营", period: "2024.09.06 – 09.12", lift: 8_720, profit: 123_500 },
+  { id: "lotion", name: "夏日水乳专享", kind: "店铺活动", unit: "双抗乳", channel: "天猫自营", period: "2025.07.10 – 07.15", lift: 7_540, profit: 110_900 },
 ] as const;
 
 export const contributions = [
-  { name: "基础销量", share: 0.69, color: "#274d62", note: "趋势、季节、星期和平台节点" },
-  { name: "促销力度", share: 0.16, color: "#168b83", note: "直降、叠券及赠品超额力度" },
-  { name: "广告", share: 0.09, color: "#87a7cc", note: "含滞后效应与边际递减" },
-  { name: "达播", share: 0.06, color: "#a6d2c7", note: "价格因素之外的达人效应" },
+  { name: "基础销量", share: 0.69, color: "#274d62", note: "日常需求，也会随季节和平台大促变化" },
+  { name: "商品优惠", share: 0.16, color: "#168b83", note: "直降、用券和赠品带来的销量" },
+  { name: "广告", share: 0.09, color: "#87a7cc", note: "广告投放当日及后续带来的销量" },
+  { name: "达人直播", share: 0.06, color: "#a6d2c7", note: "达人直播流量带来的销量" },
 ];
 
 export type CheckStatus = "pass" | "watch";
 export type Check = { name: string; value: string; status: CheckStatus; detail: string };
 
 export const dataChecks: Check[] = [
-  { name: "汇总数据接口", value: "3 / 3", status: "pass", detail: "样本销量、投放和活动排期的模拟输入均可读取。" },
-  { name: "单品 × 日主键唯一性", value: "0 条重复", status: "pass", detail: "同一单品同一天仅保留一行。" },
-  { name: "销量与退款对账", value: "0 件差异", status: "pass", detail: "毛件数减去退款件数与净件数一致。" },
-  { name: "SKU 单品映射", value: "100%", status: "pass", detail: "样本中的 SKU 均映射到建模单元。" },
-  { name: "单元日销量缺口", value: "4 个单元日", status: "watch", detail: "区分真实零销量与源表缺行，避免把缺失直接记为零。" },
-  { name: "赠品单位成本覆盖", value: "97.8%", status: "watch", detail: "有赠品的订单行中，2.2% 的赠品单位成本待补齐。" },
-  { name: "训练与测试日期隔离", value: "0 天重叠", status: "pass", detail: "固定回测测试窗口从训练截止日之后开始。" },
+  { name: "销售、投放和活动记录", value: "3 项齐全", status: "pass", detail: "销量、广告投放和活动排期都可以读取。" },
+  { name: "同一商品的每日记录", value: "0 条重复", status: "pass", detail: "每个商品每天只有一条汇总记录。" },
+  { name: "销量与退款对账", value: "0 件差异", status: "pass", detail: "售出件数减去退款件数，与净销量一致。" },
+  { name: "商品货号归属", value: "100%", status: "pass", detail: "所有货号都可以归到对应商品。" },
+  { name: "缺少销量记录", value: "4 条", status: "watch", detail: "先确认这 4 个商品日期是真的没卖出，还是销售记录漏传。" },
+  { name: "赠品成本记录", value: "97.8% 已填写", status: "watch", detail: "含赠品的订单中，还有 2.2% 没有填赠品成本。" },
+  { name: "预测检查日期", value: "0 天重叠", status: "pass", detail: "用较早的数据制定预测，再用后续日期的销量核对。" },
 ];
 
 export const diagnostics: Check[] = [
-  { name: "最大 R-hat", value: model.maxRhat.toFixed(3), status: "pass", detail: "按演示阈值 ≤ 1.05 判定。链间一致性检查通过。" },
-  { name: "后验预测检查", value: "均值通过", status: "watch", detail: "整体均值稳定，部分大促尖峰仍低于日销量观测。" },
-  { name: "共线性 VIF", value: "最高 5.8", status: "watch", detail: "直降与大促节点同步变化，活动效应需结合敏感性分析解读。" },
-  { name: "面板回归对照", value: "3 / 4 同向", status: "watch", detail: "赠品系数方向不一致，可比较两套时间控制口径。" },
+  { name: "多次计算是否一致", value: "结果接近", status: "pass", detail: "用同一批数据多次计算，销量和利润判断基本一致。" },
+  { name: "大促销量高点", value: "部分偏低", status: "watch", detail: "平时的预测接近实际，部分大促日比实际少估了。" },
+  { name: "降价和大促同时发生", value: "较常同时出现", status: "watch", detail: "活动日往往也降价，单靠这批记录较难区分两者各自带来的销量。" },
+  { name: "换一种算法对照", value: "4 项中 3 项同方向", status: "watch", detail: "两种算法对赠品效果的判断不同，建议结合活动记录核对。" },
 ];
 
-export const coefficients = [
-  { name: "直降", mean: 1.42, low: 1.12, high: 1.75, priorRatio: 0.19 },
-  { name: "叠券", mean: 0.88, low: 0.51, high: 1.24, priorRatio: 0.22 },
-  { name: "赠品", mean: 0.29, low: -0.12, high: 0.71, priorRatio: 0.26 },
-  { name: "达播", mean: 0.63, low: 0.37, high: 0.90, priorRatio: 0.16 },
+export const promotionSignals = [
+  { name: "商品直接降价", direction: "销量往往上升", note: "大促往往也会降价，最好对照相似活动的实销。" },
+  { name: "发券再优惠", direction: "销量往往上升", note: "销量增加时，还要算上每单少收的钱。" },
+  { name: "加赠品", direction: "暂时看不出固定方向", note: "优先核对赠品确实发出多少、每件成本是多少。" },
+  { name: "达人直播", direction: "销量往往上升", note: "判断赚不赚钱时，要把达人佣金和费用一起算进去。" },
 ];

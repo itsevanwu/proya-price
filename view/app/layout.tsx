@@ -3,8 +3,8 @@ import { Header } from "@/components/shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "促销需求模型看板 · PROYA", template: "%s · PROYA" },
-  description: "珀莱雅营销分析工作台的模型看板、反事实模拟与模型问答演示。",
+  title: { default: "销售分析 · PROYA", template: "%s · PROYA" },
+  description: "珀莱雅营销分析工作台的销售分析、促销试算与经营问答演示。",
   other: { "page-type": "software", "site-kind": "software" },
 };
 

@@ -5,7 +5,7 @@ import { POST as simulateRequest } from "../app/api/simulate/route";
 import { respond } from "../lib/assistant";
 import { questions } from "../lib/questions";
 import { getPerformance, units } from "../lib/demo-data";
-import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, type ModelPlan } from "../lib/plan";
+import { defaultPlan, deeperCouponPlan, parsePlan, planCsv, presets, type ModelPlan } from "../lib/plan";
 import { simulate } from "../lib/simulation";
 
 function jsonRequest(endpoint: string, body: unknown) {
@@ -28,7 +28,7 @@ test("合成全店销量为各单元之和，回测始终在训练截止日之�
   assert.ok(all.fixedMetrics.wape > all.trainingMetrics.wape);
 });
 
-const modelPlan: ModelPlan = { plan_id: "M1", plan_name: "模型口径", scope: "双抗、红宝石", start: defaultPlan.start, end: defaultPlan.end, fixed_cost: 18_000, x_price: 0, x_order: 0, x_gift: 0 };
+const modelPlan: ModelPlan = { plan_id: "M1", plan_name: "模型口径", scope: "双抗精华、红宝石面霜", start: defaultPlan.start, end: defaultPlan.end, fixed_cost: 18_000, x_price: 0, x_order: 0, x_gift: 0 };
 
 test("历史窗口、系列关键词和两阶段价格均使用方案输入口径", () => {
   const result = simulate(defaultPlan)!;
@@ -39,8 +39,16 @@ test("历史窗口、系列关键词和两阶段价格均使用方案输入口�
   assert.equal(result.pending_plan_sim.avg_x_gift, 0);
   assert.ok(simulate({ ...defaultPlan, gift_ratio: 0 })!.pending_plan_sim.avg_x_gift < 0);
   assert.equal(simulate(modelPlan)!.pending_plan_sim.n_units, 2);
-  assert.equal(simulate({ ...defaultPlan, scope: "ALL" })!.pending_plan_sim.n_units, 4);
+  assert.equal(simulate({ ...defaultPlan, scope: "ALL" })!.pending_plan_sim.n_units, 12);
   assert.equal(simulate({ ...defaultPlan, scope: "未知产品" }), null);
+});
+
+test("每套参考活动都能选到商品并试算", () => {
+  assert.equal(new Set(presets.map((plan) => plan.plan_id)).size, 12);
+  for (const plan of presets) {
+    assert.ok("plan" in parsePlan(plan));
+    assert.ok(simulate(plan)!.pending_plan_sim.n_units > 0);
+  }
 });
 
 test("零超额力度无增量件数，固定投入仍从利润扣除", () => {
@@ -86,7 +94,7 @@ test("拒绝错误历史窗口、两阶段倒挂价格和非法成本，支持�
 test("导出 CSV 使用现有方案列、比例小数与空赠品字段", () => {
   const [header, row] = planCsv({ ...defaultPlan, plan_name: '方案 "A",618' }).slice(1).split("\r\n");
   assert.equal(header, "plan_id,plan_name,scope,start,end,std_price_ratio,peak_price_ratio,gift_ratio,x_price,x_order,x_gift,fixed_cost");
-  assert.equal(row, '"P1","方案 ""A"",618","双抗","2025-06-12","2025-06-20",0.75,0.67,,,,,48000');
+  assert.equal(row, '"P1","方案 ""A"",618","双抗精华","2025-06-12","2025-06-20",0.75,0.67,,,,,48000');
   assert.match(planCsv(modelPlan), /,,,,0,0,0,18000/);
 });
 

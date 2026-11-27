@@ -80,9 +80,9 @@ export function Chat({ initial }: { initial?: Turn }) {
     <>
       <header className="page-heading" data-enter>
         <div>
-          <p className="section-kicker">模型结果解读</p>
-          <h1>模型问答</h1>
-          <p className="page-subtitle">从推荐问题开始，把看板指标和模拟结果读成一页简报。</p>
+          <p className="section-kicker">销售与促销解读</p>
+          <h1>经营问答</h1>
+          <p className="page-subtitle">了解销量、促销利润和数据缺口，或点击推荐问题查看简报。</p>
         </div>
       </header>
       <div className="chat-grid">
@@ -103,16 +103,16 @@ export function Chat({ initial }: { initial?: Turn }) {
         </aside>
         <section className="panel chat-panel" aria-labelledby="chat-title" ref={chatPanel}>
           <div className="panel-header">
-            <div className="assistant-id"><span className="assistant-logo"><Sparkles size={19} aria-hidden /></span><div><h2 id="chat-title">模型分析助手</h2><p>主题问答 · 演示数据</p></div></div>
+            <div className="assistant-id"><span className="assistant-logo"><Sparkles size={19} aria-hidden /></span><div><h2 id="chat-title">经营助手</h2><p>销售与活动 · 演示数据</p></div></div>
             <button type="button" className="button quiet" disabled={pending || (turns.length === 0 && !draft)} onClick={() => { setTurns([]); setDraft(""); input.current?.focus(); }}><Plus size={16} aria-hidden />新对话</button>
           </div>
-          <div className="transcript" ref={transcript} role="log" aria-label="模型对话记录" tabIndex={0}>
+          <div className="transcript" ref={transcript} role="log" aria-label="经营问答记录" tabIndex={0}>
             {turns.length === 0 && (
               <div className="chat-empty">
                 <span><MessageCircle size={27} aria-hidden /></span>
-                <h3>想了解模型的哪个结果？</h3>
-                <p>可以问拟合与回测、活动增量、数据检查或反事实模拟。</p>
-                <button className="button quiet" type="button" onClick={() => void ask(questions[0].question, "fit")}>解读拟合与回测 <ArrowRight size={15} aria-hidden /></button>
+                <h3>想了解哪项销售或促销结果？</h3>
+                <p>看看预测准不准、哪场活动更赚钱，或多给券会发生什么。</p>
+                <button className="button quiet" type="button" onClick={() => void ask(questions[0].question, "fit")}>查看销量预测准不准 <ArrowRight size={15} aria-hidden /></button>
               </div>
             )}
             {turns.map((turn, index) => (
@@ -120,16 +120,16 @@ export function Chat({ initial }: { initial?: Turn }) {
                 <p className="user-message">{turn.question}</p>
                 {turn.answer && <AnswerCard answer={turn.answer} />}
                 {turn.error && <p className="inline-note warning" role="alert">{turn.error}</p>}
-                {!turn.answer && !turn.error && <p className="loading-message">正在整理模型结果…</p>}
+                {!turn.answer && !turn.error && <p className="loading-message">正在整理答案…</p>}
               </div>
             ))}
           </div>
           <div className="composer">
             <form onSubmit={send}>
-              <input ref={input} aria-label="输入模型问题" placeholder="例如，固定回测的误差怎么看？" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={300} />
+              <input ref={input} aria-label="输入经营问题" placeholder="例如，哪场活动比平时多赚得最多？" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={300} />
               <button className="button primary send-button" type="submit" aria-label="发送问题" disabled={!draft.trim() || pending}><ArrowUp size={19} aria-hidden /></button>
             </form>
-            <small>回答依据为本工作台中的构造数据和演示规则。</small>
+            <small>回答依据为工作台里的演示数据。</small>
           </div>
         </section>
       </div>

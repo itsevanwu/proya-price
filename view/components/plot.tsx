@@ -205,7 +205,7 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
           <b>{selectedPoint.label}</b>
           <span>{primaryLabel} <strong>{format(selectedPoint.primary)}</strong></span>
           {selectedPoint.secondary !== undefined && <span>{secondaryLabel} <strong>{format(selectedPoint.secondary)}</strong></span>}
-          {selectedPoint.flagged && <span>扫描项超历史最大</span>}
+          {selectedPoint.flagged && <span>优惠超过以往最大</span>}
         </div>
       )}
     </div>

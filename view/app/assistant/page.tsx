@@ -3,7 +3,7 @@ import { Chat } from "@/components/chat";
 import { respond } from "@/lib/assistant";
 import { findQuestion } from "@/lib/questions";
 
-export const metadata: Metadata = { title: "模型问答" };
+export const metadata: Metadata = { title: "经营问答" };
 
 export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ question?: string | string[] }> }) {
   const { question: id } = await searchParams;

@@ -1,4 +1,5 @@
 import { planHistory, type Depth } from "./plan";
+import { products } from "./products";
 
 const daysInMs = 86_400_000;
 const start = Date.parse(planHistory.start);
@@ -6,14 +7,11 @@ export const dates = Array.from({ length: (Date.parse(planHistory.end) - start) 
   new Date(start + day * daysInMs).toISOString().slice(0, 10),
 );
 
-export const profiles = [
-  { unit: "双抗精华", series: "双抗", group: "精华", volume: 2_100, rsp: 299, paid: 0.83, std: 0.82, coupon: 0.032, gift: 0.024, cogs: 104, fee: 0.083, commission: 0.012 },
-  { unit: "源力精华", series: "源力", group: "精华", volume: 1_060, rsp: 289, paid: 0.85, std: 0.84, coupon: 0.028, gift: 0.032, cogs: 111, fee: 0.083, commission: 0.016 },
-  { unit: "红宝石面霜", series: "赋能鲜颜（红宝石）", group: "面霜", volume: 1_620, rsp: 329, paid: 0.86, std: 0.86, coupon: 0.035, gift: 0.026, cogs: 120, fee: 0.086, commission: 0.015 },
-  { unit: "盾护防晒", series: "防晒", group: "防晒", volume: 1_250, rsp: 189, paid: 0.87, std: 0.86, coupon: 0.025, gift: 0.019, cogs: 68, fee: 0.081, commission: 0.021 },
-];
+export const profiles = products.map((product) => ({
+  ...product, unit: product.name, paid: product.id === "ruby" ? product.std : product.std + 0.01,
+}));
 
-const promoCenters = [[3, 8], [5, 20], [6, 16], [8, 18], [9, 9], [11, 6], [12, 12]];
+const promoCenters = [[1, 18], [3, 8], [4, 19], [5, 20], [6, 16], [7, 12], [8, 18], [9, 9], [10, 24], [11, 6], [12, 12]];
 const promo = dates.map((date) => {
   const now = Date.parse(date);
   const year = Number(date.slice(0, 4));
