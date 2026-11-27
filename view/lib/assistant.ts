@@ -66,7 +66,7 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
       return {
         topic, category,
         title: "先看多卖的商品能不能补上让利",
-        takeaway: "在报告的红宝石精华 618 案例里，优惠更深的 P2 比 P1 多卖也多赚。",
+        takeaway: "红宝石精华 618 的两套方案里，P2 优惠更大，预计比 P1 多卖也多赚。",
         metrics: [
           { label: "P1 · 和平时比多赚", value: money(standard.incr_profit_mean) },
           { label: "P2 · 和平时比多赚", value: money(deeper.incr_profit_mean) },
@@ -75,7 +75,7 @@ export function respond(message: string, requested?: Topic, previous?: Topic): A
           `同一段日期内，P1 比平时多卖 ${integer(standard.incr_units_mean)} 件，P2 多卖 ${integer(deeper.incr_units_mean)} 件。`,
           "两套方案同时调整了叠券前和叠券后的价格。想单独看券优惠，可查看其中一套方案的优惠曲线，曲线保持叠券前价格不变。",
         ],
-        source: { label: "查看报告方案和优惠曲线", href: "/simulation" },
+        source: { label: "查看促销预测", href: "/simulation" },
       };
     }
     case "diagnostics":

@@ -161,7 +161,6 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .plan-field small, .date-bounds { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .plan-date-grid, .plan-identity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .plan-identity-grid { grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr); }
-.plan-date-grid + .date-bounds { margin-top: -6px; }
 .plan-mode, .plan-field-inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .plan-mode { border-top: 1px solid var(--rule); padding-top: 12px; }
 .plan-mode .field-label { margin: 0; }
@@ -199,7 +198,6 @@ table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .break-part i.loss-bar { background: #c98576; }
 .break-part > strong, .break-total strong:last-child { justify-self: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .break-total { grid-template-columns: 1fr auto; border-top: 1px solid var(--line); padding-top: 9px; margin-top: 6px; }
-.method-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 12px; }
 
 .chat-grid { display: grid; grid-template-columns: minmax(260px, .72fr) minmax(0, 1.9fr); align-items: start; gap: 15px; }
 .prompt-list { display: grid; margin: 0 14px 14px; }

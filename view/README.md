@@ -35,7 +35,7 @@ npm run dev -- --port 3210
 方案字段、单变量扫描和结果字段参照 [model/scenario.py](../code/price-v10.1/model/scenario.py) 与 [model/counterfactual.py](../code/price-v10.1/model/counterfactual.py)。
 
 - 自定义方案用 `scope` 提交一个或多个演示商品的 10 码，使用顿号分隔。报告预设保留原商品范围。`start`、`end` 为活动日期，首尾均计入。超出历史数据的活动参照可用的最近同期，并保留活动天数。遇到闰日且参照年份为平年时，按 2 月最后一天作为开始日期。平台节点、广告与达播沿用参照日期的设定。
-- API 的 `input` 保留填写的活动日期，`pending_plan_sim.start` 和 `pending_plan_sim.end` 记录实际用于模拟的参照日期。下载的 CSV 使用参照日期。原报告方案保留原商品范围，自定义 Demo 方案保留构造的 10 码。
+- API 的 `input` 保留填写的活动日期，`pending_plan_sim.start` 和 `pending_plan_sim.end` 记录实际用于模拟的参照日期。下载的 CSV 使用填写的活动日期。原报告方案保留原商品范围，自定义 Demo 方案保留构造的 10 码。
 - 业务口径填 `std_price_ratio`（规范到手价 / 零售价）、`peak_price_ratio`（极限到手价 / 零售价）。赠品成本率 `gift_ratio` 可留空，表示沿用常态。扫描固定规范价与赠品设置，按 0–20 个百分点的叠券深度扫描极限价，步长 2 个百分点。
 - 模型口径填 `x_price`、`x_order`、`x_gift`，均相对常态，可为负。扫描固定叠券、赠品，扫描 0–25 个百分点的超额直降，步长 2.5 个百分点。
 - 固定投入 `fixed_cost` 以元计，超额力度均为 0 时也计入利润。方案的外推提醒按建模单元和各变量比较历史 P95 与最大值。

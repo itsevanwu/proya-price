@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowRight, CircleAlert, Download, FlaskConical, Info, SlidersHorizontal, X } from "lucide-react";
+import { ArrowRight, CircleAlert, Download, FlaskConical, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { integer, money, percent, signed, tenThousands } from "@/lib/format";
-import { isBusiness, matchingReportPlan, modelFields, parsePlan, planCsv, planHistory, referenceWindow, reportPresets, type Plan } from "@/lib/plan";
+import { isBusiness, modelFields, planCsv, planHistory, reportPresets, type Plan } from "@/lib/plan";
 import type { SimulationResult } from "@/lib/simulation";
 import { demoSkus, scopeTokens } from "@/lib/products";
 import { Dropdown } from "./dropdown";
@@ -68,12 +68,7 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
   const plan = result.pending_plan_sim;
   const selectedCodes = scopeTokens(draft.scope);
   const resultCodes = scopeTokens(plan.scope).filter((code) => /^\d{10}$/.test(code));
-  const fromReport = result.source === "report";
-  const usesReference = result.input.start !== plan.start || result.input.end !== plan.end;
-  const parsedDraft = parsePlan(payload(draft));
-  const draftReport = "plan" in parsedDraft ? matchingReportPlan(parsedDraft.plan) : undefined;
-  const draftReference = draftReport ?? referenceWindow(draft.start, draft.end);
-  const csv = planCsv({ ...result.input, start: plan.start, end: plan.end });
+  const csv = planCsv(result.input);
   const warnings = result.pending_plan_extrapolation;
   const business = isBusiness(result.input);
   const stale = JSON.stringify(draft) !== JSON.stringify(submitted);
@@ -142,14 +137,14 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
           </div>
           <fieldset disabled={pending} className="plan-fields">
             <div className="segmented plan-source-switch" role="group" aria-label="方案类型">
-              <button type="button" aria-pressed={!isCustom} onClick={() => { setIsCustom(false); setError(""); }}>参考方案</button>
+              <button type="button" aria-pressed={!isCustom} onClick={() => { setIsCustom(false); setError(""); }}>预设方案</button>
               <button type="button" aria-pressed={isCustom} onClick={() => { setIsCustom(true); setError(""); }}>自定义方案</button>
             </div>
             <div className={isCustom ? undefined : "plan-identity-grid"}>
               {!isCustom && (
                 <div className="plan-field">
-                  <label className="field-label" htmlFor="plan-example">报告方案</label>
-                  <Dropdown id="plan-example" label="报告方案" value={draft.plan_id}
+                  <label className="field-label" htmlFor="plan-example">选择方案</label>
+                  <Dropdown id="plan-example" label="选择方案" value={draft.plan_id}
                     options={exampleOptions} onChange={(id) => {
                       const preset = examplePlans.find((option) => option.plan_id === id);
                       if (preset) { setReferenceDraft(makeDraft(preset)); setError(""); }
@@ -182,25 +177,19 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
                   )}
                 </>
               ) : (
-                <><p className="field-label">报告商品范围</p><p className="plan-scope-display">{displayScope(draft.scope)}</p></>
+                <><p className="field-label">参与商品</p><p className="plan-scope-display">{displayScope(draft.scope)}</p></>
               )}
             </div>
             <div className="plan-date-grid">
               <div className="plan-field">
                 <label className="field-label" htmlFor="start">活动开始日期</label>
-                <input id="start" type="date" min={planHistory.start} required aria-describedby="activity-date-note" value={draft.start} onChange={(event) => edit("start", event.target.value)} />
+                <input id="start" type="date" min={planHistory.start} required value={draft.start} onChange={(event) => edit("start", event.target.value)} />
               </div>
               <div className="plan-field">
                 <label className="field-label" htmlFor="end">活动结束日期</label>
-                <input id="end" type="date" min={draft.start || planHistory.start} required aria-describedby="activity-date-note" value={draft.end} onChange={(event) => edit("end", event.target.value)} />
+                <input id="end" type="date" min={draft.start || planHistory.start} required value={draft.end} onChange={(event) => edit("end", event.target.value)} />
               </div>
             </div>
-            <small id="activity-date-note" className="date-bounds">
-              {draftReport ? `报告参照 ${draftReport.start} 至 ${draftReport.end}。`
-                : draftReference && draftReference.start !== draft.start
-                ? `预测将参照 ${draftReference.start} 至 ${draftReference.end}。`
-                : "可填未来日期，预测参照往年同期。"}
-            </small>
             <div className="plan-mode">
               <span className="field-label">优惠填写方式</span>
               <div className="segmented" role="group" aria-label="优惠填写方式">
@@ -238,10 +227,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div className="panel-header">
               <div>
                 <h2 id="outcome-heading">这场活动预计表现</h2>
-                <p>{plan.plan_name} · {resultCodes.length > 0 ? `${resultCodes.length} 个商品编码` : `${displayScope(plan.scope)} · ${plan.n_units} 个商品`}</p>
+                <p>{plan.plan_name} · {resultCodes.length > 0 ? `${resultCodes.length} 个商品` : displayScope(plan.scope)}</p>
                 <p>活动日期 {result.input.start} 至 {result.input.end}</p>
-                {usesReference && <p>预测参照 {plan.start} 至 {plan.end}</p>}
-                <p>{fromReport ? "历史方案报告 · 货架与店铺自播" : "演示预测"}</p>
               </div>
               {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待预测</span>}
             </div>
@@ -258,13 +245,13 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
             <div className="plan-summary">
               <span>平均到手价（叠券前 / 后） <b>{percent(plan.implied_std_price_ratio)} / {percent(plan.implied_peak_price_ratio)}</b></span>
               <span>与平时优惠相比 <b>直降 {pp(plan.avg_x_price)} · 叠券 {pp(plan.avg_x_order)} · 赠品 {pp(plan.avg_x_gift)}</b></span>
-              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="pending_plans.csv"><Download size={15} aria-hidden />{usesReference ? "下载参照日期的方案表" : "下载方案表"}</a>
+              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="促销方案.csv"><Download size={15} aria-hidden />下载方案表</a>
             </div>
           </section>
           {warnings.length > 0 && (
             <section className="panel warning-panel" aria-labelledby="warning-heading">
               <div className="panel-header"><h2 id="warning-heading"><CircleAlert size={16} aria-hidden />哪些优惠以往较少见</h2></div>
-              <ul>{warnings.map((warning) => <li key={`${warning.unit}-${warning.variable}`}><strong>{warning.unit} · {modelFields.find(({ key }) => key === warning.variable)?.label}</strong> {pp(warning.plan)} · 过去 95% 的日期最多 {pp(warning.hist_p95)} · 过去最多 {pp(warning.hist_max)} · {warning.plan > warning.hist_max ? "超过以往优惠，预测参考性较低" : "接近以往最大优惠"}</li>)}</ul>
+              <ul>{warnings.map((warning) => <li key={`${warning.unit}-${warning.variable}`}><strong>{warning.unit} · {modelFields.find(({ key }) => key === warning.variable)?.label}</strong> {pp(warning.plan)} · 过去 95% 的日期最多 {pp(warning.hist_p95)} · 过去最多 {pp(warning.hist_max)} · {warning.plan > warning.hist_max ? "超过以往优惠，预测结果需谨慎使用" : "接近以往最大优惠"}</li>)}</ul>
             </section>
           )}
           <section className="panel curve-panel" aria-labelledby="curve-heading">
@@ -285,9 +272,6 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
           </section>
         </div>
       </div>
-      <p className="method-note"><Info size={16} aria-hidden /><span>{fromReport
-        ? "以上为报告保存的结果。相同设置可沿用报告参照日期。修改优惠或费用后，页面会重新做演示预测。"
-        : "预测按所选商品的优惠计算。平台大促、广告和达人直播按参照时期保留，销量和利润会计入活动前后及同类商品的变化。"}</span></p>
     </>
   );
 }

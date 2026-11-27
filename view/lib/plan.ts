@@ -88,7 +88,7 @@ export function parsePlan(value: unknown): ParsedPlan {
   if (typeof scope !== "string" || !scope.trim() || scope.length > 1000) return { error: "请选择参加活动的商品。" };
   if (!isoDate(start) || !isoDate(end) || end < start) return { error: "请填写有效的活动日期，结束日期要在开始日期当天或之后。" };
   if (start < planHistory.start) return { error: `活动开始日期须在 ${planHistory.start} 当天或之后。` };
-  if (!referenceWindow(start, end)) return { error: "未找到天数相同的往年同期，请缩短活动时间。" };
+  if (!referenceWindow(start, end)) return { error: "当前日期范围无法预测，请尝试缩短活动时间。" };
   if (!between(fixed_cost, 0, Number.MAX_SAFE_INTEGER)) return { error: "固定投入须为非负金额，未设置时填 0。" };
 
   const meta = { plan_id: plan_id.trim(), plan_name: plan_name.trim(), scope: scope.trim(), start, end, fixed_cost };
