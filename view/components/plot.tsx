@@ -19,6 +19,7 @@ type PlotProps = {
   axisFormat: "units" | "money";
   ariaLabel: string;
   highlight?: number;
+  showPoints?: boolean;
   annotation?: { index: number; label: string };
 };
 
@@ -26,7 +27,7 @@ const axes = { left: 44, top: 21, right: 12, bottom: 29 };
 const teal = "#087d78";
 const navy = "#244c62";
 
-export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLabel, highlight, annotation }: PlotProps) {
+export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLabel, highlight, showPoints, annotation }: PlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -127,14 +128,16 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
     drawLine("primary", axisFormat === "money" ? teal : navy);
 
     for (const point of points) {
-      if (!point.flagged) continue;
+      if (!showPoints && !point.flagged) continue;
       ctx.beginPath();
       ctx.arc(x(point), y(point.primary), 3.5, 0, 2 * Math.PI);
-      ctx.fillStyle = "#fff";
-      ctx.strokeStyle = "#a16827";
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = point.flagged ? "#fff" : axisFormat === "money" ? teal : navy;
       ctx.fill();
-      ctx.stroke();
+      if (point.flagged) {
+        ctx.strokeStyle = "#a16827";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
     }
 
     if (annotation && width >= 510 && annotation.index >= 0) {
@@ -164,13 +167,13 @@ export function Plot({ points, primaryLabel, secondaryLabel, axisFormat, ariaLab
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(center, y(selectedPoint.primary), 4.5, 0, 2 * Math.PI);
-      ctx.fillStyle = axisFormat === "money" ? teal : navy;
+      ctx.fillStyle = selectedPoint.flagged ? "#fff" : axisFormat === "money" ? teal : navy;
       ctx.fill();
       ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#fff";
+      ctx.strokeStyle = selectedPoint.flagged ? "#a16827" : "#fff";
       ctx.stroke();
     }
-  }, [annotation, axisFormat, end, plotWidth, points, secondaryLabel, selectedPoint, size, start]);
+  }, [annotation, axisFormat, end, plotWidth, points, secondaryLabel, selectedPoint, showPoints, size, start]);
 
   const format = (value: number) => axisFormat === "money"
     ? `${(value / 10_000).toFixed(1)} 万元`

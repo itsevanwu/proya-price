@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowRight, CircleAlert, Download, FlaskConical, SlidersHorizontal, X } from "lucide-react";
+import { ArrowRight, CircleAlert, FlaskConical, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { integer, money, percent, signed, tenThousands } from "@/lib/format";
-import { isBusiness, modelFields, planCsv, planHistory, reportPresets, type Plan } from "@/lib/plan";
+import { integer, percent } from "@/lib/format";
+import { isBusiness, modelFields, planHistory, reportPresets, type Plan } from "@/lib/plan";
 import type { SimulationResult } from "@/lib/simulation";
 import { demoSkus, scopeTokens } from "@/lib/products";
 import { Dropdown } from "./dropdown";
@@ -41,6 +41,7 @@ function makeDraft(plan: Plan) {
 }
 
 type Draft = ReturnType<typeof makeDraft>;
+type Prediction = { result: SimulationResult; draft: Draft };
 
 function payload(draft: Draft) {
   const { plan_id, plan_name, scope, start, end } = draft;
@@ -50,45 +51,101 @@ function payload(draft: Draft) {
   return { ...shared, ...rates };
 }
 
-const pp = (value: number) => `${signed(value)}${(Math.abs(value) * 100).toFixed(1)} 点`;
+function planLabel(id: string) {
+  return id === "CUSTOM" ? "自定义" : id;
+}
 
-export function Simulator({ initial }: { initial: SimulationResult }) {
+function ScanChart({ result }: { result: SimulationResult }) {
+  const { input, depth_scan: scan } = result;
+  const business = isBusiness(input);
+  const axisLabel = business ? "叠券后到手价占零售价" : "比平时多降（百分点）";
+  const chart = useMemo(() => [...scan]
+    .sort((left, right) => business ? right.value - left.value : left.value - right.value)
+    .map((point) => ({
+      x: point.value,
+      label: business ? percent(point.value) : `${Number((point.value * 100).toFixed(1))} 点`,
+      primary: point.incr_profit_mean,
+      low: point.incr_profit_p10,
+      high: point.incr_profit_p90,
+      flagged: point.extrapolated,
+    })), [scan, business]);
+  const current = business ? input.peak_price_ratio : input.x_price;
+  const highlight = chart.findIndex((point) => Math.abs(point.x - current) < 0.000001);
+  const title = `${planLabel(input.plan_id)} · ${input.plan_name}`;
+
+  return (
+    <article className="panel scan-chart">
+      <div className="panel-header"><h3>{title}</h3></div>
+      <div className="chart-topline">利润变化（万元）</div>
+      <Plot key={JSON.stringify(input)} points={chart} primaryLabel="利润变化" axisFormat="money"
+        ariaLabel={`${title}，${axisLabel}与利润变化`} showPoints highlight={highlight >= 0 ? highlight : undefined} />
+      <p className="scan-axis-label">{axisLabel}</p>
+    </article>
+  );
+}
+
+function ResultsTable({ predictions }: { predictions: Prediction[] }) {
+  return (
+    <div className="table-scroll" role="region" aria-label="方案预测结果表，可横向滚动" tabIndex={0}>
+      <table className="forecast-table" aria-labelledby="outcome-heading">
+        <thead>
+          <tr>
+            <th scope="col">方案</th><th scope="col">名称</th><th scope="col">参与商品</th>
+            <th scope="col">活动开始</th><th scope="col">活动结束</th><th scope="col" className="num">商品数</th>
+            <th scope="col" className="num">叠券前到手价<small>占零售价</small></th>
+            <th scope="col" className="num">叠券后到手价<small>占零售价</small></th>
+            <th scope="col" className="num">销量变化<small>件</small></th>
+            <th scope="col" className="num">利润变化<small>元</small></th>
+            <th scope="col" className="num">利润区间下限<small>元</small></th>
+            <th scope="col" className="num">利润区间上限<small>元</small></th>
+            <th scope="col" className="num">多赚概率</th>
+            <th scope="col" className="num">价格让利<small>元</small></th>
+            <th scope="col" className="num">固定费用<small>元</small></th>
+          </tr>
+        </thead>
+        <tbody>
+          {predictions.map(({ result: { input, pending_plan_sim: plan } }) => (
+            <tr key={input.plan_id}>
+              <th scope="row">{planLabel(input.plan_id)}</th>
+              <td className="forecast-name">{plan.plan_name}</td>
+              <td className="forecast-scope">{displayScope(plan.scope)}</td>
+              <td><time dateTime={input.start}>{input.start}</time></td>
+              <td><time dateTime={input.end}>{input.end}</time></td>
+              <td className="num">{integer(plan.n_units)}</td>
+              <td className="num">{percent(plan.implied_std_price_ratio)}</td>
+              <td className="num">{percent(plan.implied_peak_price_ratio)}</td>
+              <td className={`num ${plan.incr_units_mean < 0 ? "negative" : ""}`}>{integer(plan.incr_units_mean)}</td>
+              <td className={`num ${plan.incr_profit_mean < 0 ? "negative" : ""}`}>{integer(plan.incr_profit_mean)}</td>
+              <td className="num">{integer(plan.incr_profit_p10)}</td>
+              <td className="num">{integer(plan.incr_profit_p90)}</td>
+              <td className="num">{percent(plan.p_profit_positive, 0)}</td>
+              <td className="num">{integer(plan.price_giveaway_leak)}</td>
+              <td className="num">{integer(plan.fixed_cost)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Simulator({ presets }: { presets: SimulationResult[] }) {
   const [isCustom, setIsCustom] = useState(false);
-  const [referenceDraft, setReferenceDraft] = useState(() => makeDraft(initial.input));
+  const [presetRuns, setPresetRuns] = useState(() => presets.map((result) => ({ result, draft: makeDraft(result.input) })));
+  const [referenceDraft, setReferenceDraft] = useState(() => makeDraft(presets[0].input));
   const [customDraft, setCustomDraft] = useState(() => ({
-    ...makeDraft(initial.input), plan_id: "CUSTOM", plan_name: "", scope: "", fixed_cost: "0",
+    ...makeDraft(presets[0].input), plan_id: "CUSTOM", plan_name: "", scope: "", fixed_cost: "0",
   }));
   const draft = isCustom ? customDraft : referenceDraft;
-  const [submitted, setSubmitted] = useState(referenceDraft);
-  const [result, setResult] = useState(initial);
+  const [customRun, setCustomRun] = useState<Prediction | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const resultArea = useRef<HTMLDivElement>(null);
 
-  const plan = result.pending_plan_sim;
   const selectedCodes = scopeTokens(draft.scope);
-  const resultCodes = scopeTokens(plan.scope).filter((code) => /^\d{10}$/.test(code));
-  const csv = planCsv(result.input);
-  const warnings = result.pending_plan_extrapolation;
-  const business = isBusiness(result.input);
-  const stale = JSON.stringify(draft) !== JSON.stringify(submitted);
-  const scanLabel = business ? "叠券后到手价占零售价" : "直降比日常多";
-  const scanPoints = useMemo(() => [...result.depth_scan].sort((left, right) => left.value - right.value), [result.depth_scan]);
-  const chart = useMemo(() => scanPoints.map((point) => ({
-    x: point.value,
-    label: business ? percent(point.value, 1) : `${Number((point.value * 100).toFixed(1))} 点`,
-    primary: point.incr_profit_mean, low: point.incr_profit_p10, high: point.incr_profit_p90, flagged: point.extrapolated,
-  })), [business, scanPoints]);
-  const currentValue = isBusiness(result.input) ? result.input.peak_price_ratio : result.input.x_price;
-  const currentPoint = chart.findIndex((point) => Math.abs(point.x - currentValue) < 0.000001);
-  const parts = [
-    { label: "销量变化带来的利润", value: plan.volume_contrib },
-    { label: "成交价变化", value: -plan.price_giveaway_leak },
-    { label: "赠品成本变化", value: -plan.gift_leak },
-    { label: "佣金随售价变化", value: -plan.extra_commission },
-    { label: "活动固定费用", value: -plan.fixed_cost },
-  ];
-  const maxPart = Math.max(1, ...parts.map(({ value }) => Math.abs(value)));
+  const predictions = isCustom ? (customRun ? [customRun] : []) : presetRuns;
+  const submitted = predictions.find((prediction) => prediction.draft.plan_id === draft.plan_id)?.draft;
+  const stale = submitted && JSON.stringify(draft) !== JSON.stringify(submitted);
 
   function edit<K extends keyof Draft>(key: K, value: Draft[K]) {
     setError("");
@@ -110,8 +167,9 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
         const body = await response.json().catch(() => null);
         throw new Error(body?.error ?? "预测失败，请再试一次。");
       }
-      setResult(await response.json() as SimulationResult);
-      setSubmitted(draft);
+      const prediction = { result: await response.json() as SimulationResult, draft };
+      if (isCustom) setCustomRun(prediction);
+      else setPresetRuns((current) => current.map((saved) => saved.draft.plan_id === draft.plan_id ? prediction : saved));
       if (window.matchMedia("(max-width: 800px)").matches) {
         requestAnimationFrame(() => resultArea.current?.scrollIntoView({ block: "start" }));
       }
@@ -146,8 +204,8 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
                   <label className="field-label" htmlFor="plan-example">选择方案</label>
                   <Dropdown id="plan-example" label="选择方案" value={draft.plan_id}
                     options={exampleOptions} onChange={(id) => {
-                      const preset = examplePlans.find((option) => option.plan_id === id);
-                      if (preset) { setReferenceDraft(makeDraft(preset)); setError(""); }
+                      const saved = presetRuns.find((prediction) => prediction.draft.plan_id === id);
+                      if (saved) { setReferenceDraft(saved.draft); setError(""); }
                     }} />
                 </div>
               )}
@@ -222,55 +280,26 @@ export function Simulator({ initial }: { initial: SimulationResult }) {
           </fieldset>
         </form>
 
-        <div className="panel-stack result-area" aria-busy={pending} ref={resultArea}>
-          <section className="panel outcome" aria-labelledby="outcome-heading">
-            <div className="panel-header">
-              <div>
-                <h2 id="outcome-heading">这场活动预计表现</h2>
-                <p>{plan.plan_name} · {resultCodes.length > 0 ? `${resultCodes.length} 个商品` : displayScope(plan.scope)}</p>
-                <p>活动日期 {result.input.start} 至 {result.input.end}</p>
+        {predictions.length > 0 && (
+          <div className="panel-stack" aria-busy={pending} ref={resultArea}>
+            <section className="panel" aria-labelledby="outcome-heading">
+              <div className="panel-header">
+                <h2 id="outcome-heading">预测结果</h2>
+                {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待预测</span>}
               </div>
-              {stale && <span className="status watch"><CircleAlert size={14} aria-hidden />有改动待预测</span>}
-            </div>
-            {resultCodes.length > 0 && (
-              <ul className="sku-chips outcome-codes" aria-label="预测商品编码">
-                {resultCodes.map((code) => <li key={code}><span>{code}</span></li>)}
-              </ul>
-            )}
-            <div className="outcome-grid" aria-live="polite">
-              <div><span>预计销量变化</span><strong>{signed(plan.incr_units_mean)}{integer(Math.abs(plan.incr_units_mean))} <small>件</small></strong><small>预计范围 {integer(plan.incr_units_p10)} 至 {integer(plan.incr_units_p90)} 件</small></div>
-              <div><span>预计利润变化</span><strong className={plan.incr_profit_mean < 0 ? "negative" : "positive"}>{signed(plan.incr_profit_mean)}{tenThousands(Math.abs(plan.incr_profit_mean))} <small>万元</small></strong><small>预计范围 {tenThousands(plan.incr_profit_p10)} 至 {tenThousands(plan.incr_profit_p90)} 万元</small></div>
-              <div><span>比平时多赚的机会</span><strong>{percent(plan.p_profit_positive)}</strong><small>多次预测中，比平时多赚的比例</small></div>
-            </div>
-            <div className="plan-summary">
-              <span>平均到手价（叠券前 / 后） <b>{percent(plan.implied_std_price_ratio)} / {percent(plan.implied_peak_price_ratio)}</b></span>
-              <span>与平时优惠相比 <b>直降 {pp(plan.avg_x_price)} · 叠券 {pp(plan.avg_x_order)} · 赠品 {pp(plan.avg_x_gift)}</b></span>
-              <a className="text-link" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`} download="促销方案.csv"><Download size={15} aria-hidden />下载方案表</a>
-            </div>
-          </section>
-          {warnings.length > 0 && (
-            <section className="panel warning-panel" aria-labelledby="warning-heading">
-              <div className="panel-header"><h2 id="warning-heading"><CircleAlert size={16} aria-hidden />哪些优惠以往较少见</h2></div>
-              <ul>{warnings.map((warning) => <li key={`${warning.unit}-${warning.variable}`}><strong>{warning.unit} · {modelFields.find(({ key }) => key === warning.variable)?.label}</strong> {pp(warning.plan)} · 过去 95% 的日期最多 {pp(warning.hist_p95)} · 过去最多 {pp(warning.hist_max)} · {warning.plan > warning.hist_max ? "超过以往优惠，预测结果需谨慎使用" : "接近以往最大优惠"}</li>)}</ul>
+              <ResultsTable predictions={predictions} />
             </section>
-          )}
-          <section className="panel curve-panel" aria-labelledby="curve-heading">
-            <div className="panel-header">
-              <div><h2 id="curve-heading">不同优惠下能赚多少</h2><p>{business ? "保持叠券前价格和赠品不变，每档多给 2 点券优惠，比较 11 档利润。" : "保持券和赠品不变，每档多降 2.5 点，比较 11 档利润。"}</p></div>
-              <span className="label-chip">{business ? "叠券后到手价" : "比平时多降"}</span>
-            </div>
-            <div className="chart-topline"><span>比平时多赚（万元）</span><div className="legend"><span><i className="band-key" />预计范围</span><span><i className="scan-flag-key" />优惠超过以往最大</span></div></div>
-            <Plot key={JSON.stringify(result.input)} points={chart} primaryLabel="利润变化" axisFormat="money" ariaLabel={`${scanLabel}与利润变化`} highlight={currentPoint >= 0 ? currentPoint : undefined} />
-            <p className="scan-axis-label">{scanLabel}</p>
-          </section>
-          <section className="panel" aria-labelledby="breakdown-heading">
-            <div className="panel-header"><div><h2 id="breakdown-heading">利润为什么会变</h2><p>和同一时期保持平日优惠相比</p></div></div>
-            <div className="breakdown">
-              {parts.map((part) => <div className="break-part" key={part.label}><span>{part.label}</span><div aria-hidden><i className={part.value < 0 ? "loss-bar" : ""} style={{ width: `${Math.abs(part.value) / maxPart * 100}%` }} /></div><strong className={part.value < 0 ? "negative" : "positive"}>{money(part.value)}</strong></div>)}
-              <div className="break-total"><strong>合计利润变化</strong><strong className={plan.incr_profit_mean < 0 ? "negative" : "positive"}>{money(plan.incr_profit_mean)}</strong></div>
-            </div>
-          </section>
-        </div>
+            <section aria-labelledby="curve-heading">
+              <div className="panel-header scan-heading">
+                <div><h2 id="curve-heading">力度扫描</h2><p>每次只调整一项优惠，比较不同力度下的利润变化。</p></div>
+                <div className="legend"><span><i className="band-key" />预计利润区间</span><span><i className="scan-flag-key" />优惠超过以往最大</span></div>
+              </div>
+              <div className="scan-grid">
+                {predictions.map(({ result }) => <ScanChart key={result.input.plan_id} result={result} />)}
+              </div>
+            </section>
+          </div>
+        )}
       </div>
     </>
   );
