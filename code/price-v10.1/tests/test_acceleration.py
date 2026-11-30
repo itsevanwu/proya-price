@@ -9,12 +9,12 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from model import promo_math
-from model.config import Config
-from model.features import _roll
-from model.posterior import allocate_draws
-from model.runtime import RuntimeConfig, chain_batches, configure_environment
-from model.table_cache import read_csv_files
+from promo.model import promo_math
+from promo.config import Config
+from promo.model.features import _roll
+from promo.model.posterior import allocate_draws
+from promo.runtime import RuntimeConfig, chain_batches, configure_environment
+from promo.data.table_cache import read_csv_files
 
 
 class ResourceAndFeatureTests(unittest.TestCase):
@@ -80,21 +80,21 @@ class ResourceAndFeatureTests(unittest.TestCase):
 class MeridianAccelerationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from model.runtime import bootstrap
+        from promo.runtime import bootstrap
         bootstrap(["--device", "cpu", "--precision", "float64"])
-        from model.benchmark import fixture
+        from promo.analysis.benchmark import fixture
         cls.cfg = Config()
         cls.cfg.runtime.device = "cpu"
         cls.cfg.runtime.draw_batch = 3
         cls.mmm, cls.P = fixture(cls.cfg, draws=5)
 
     def test_activity_and_plan_match_official_analyzer(self):
-        from model.benchmark import compare
+        from promo.analysis.benchmark import compare
         self.assertTrue(compare(self.mmm, self.P, self.cfg, repeats=1)["passed"])
 
     def test_jit_kernel_matches_numpy_all_financial_components(self):
         import jax
-        from model.accelerator import _cuda_kernel, _reduce_numpy, effective_coefficients
+        from promo.model.accelerator import _cuda_kernel, _reduce_numpy, effective_coefficients
         base = self.P.treatments()[0]
         gamma = effective_coefficients(self.mmm, base)
         rng = np.random.default_rng(1)
@@ -105,8 +105,8 @@ class MeridianAccelerationTests(unittest.TestCase):
 
     def test_device_path_padding_spillovers_and_complete_draws(self):
         import jax
-        from model.accelerator import _cuda_kernel
-        from model.counterfactual import CF
+        from promo.model.accelerator import _cuda_kernel
+        from promo.analysis.counterfactual import CF
         cf = CF(self.mmm, self.P, self.cfg)
         f = cf.fast
         # 在 CPU JAX 设备上覆盖 CUDA 路径的批量、日期分桶和回传逻辑。
@@ -128,7 +128,7 @@ class MeridianAccelerationTests(unittest.TestCase):
     def test_shared_sigma_scales_noise_by_each_population(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from model.posterior import predictive_draws
+        from promo.model.posterior import predictive_draws
         post = self.mmm.inference_data.posterior.isel(chain=slice(0, 1), draw=slice(0, 2))
         pop = np.array([1., 2., 4.])
         fake = SimpleNamespace(inference_data=SimpleNamespace(posterior=post),
@@ -136,8 +136,9 @@ class MeridianAccelerationTests(unittest.TestCase):
                                kpi_transformer=SimpleNamespace(population_scaled_stdev=2.))
         cfg = copy.deepcopy(self.cfg)
         cfg.model.kpi_transform = "level"
-        with patch("model.posterior.batches", return_value=[(slice(0, 2), post, None)]), \
-             patch("model.posterior.expected", return_value=np.zeros((2, 3, 2))):
+        cfg.model.common_day_shock = False  # 这里只检验单元自身噪声的尺度；共同冲击另有测试
+        with patch("promo.model.posterior.batches", return_value=[(slice(0, 2), post, None)]), \
+             patch("promo.model.posterior.expected", return_value=np.zeros((2, 3, 2))):
             actual = predictive_draws(fake, cfg, seed=5)
         noise = np.random.default_rng(np.random.SeedSequence([5, 0])).standard_normal((2, 3, 2))
         sigma = np.asarray(post["sigma"]).reshape(2, -1)
@@ -145,7 +146,7 @@ class MeridianAccelerationTests(unittest.TestCase):
         np.testing.assert_allclose(actual, expected)
 
     def test_predictive_draw_order_and_noise_independent_of_batch_size(self):
-        from model.posterior import predictive_draws
+        from promo.model.posterior import predictive_draws
         a = predictive_draws(self.mmm, self.cfg, seed=19)
         cfg = copy.deepcopy(self.cfg)
         cfg.runtime.draw_batch = 2
@@ -154,7 +155,7 @@ class MeridianAccelerationTests(unittest.TestCase):
 
     def test_report_scenarios_preserve_means_and_joint_time_samples(self):
         from meridian.analysis.tensors import DataTensors
-        from model.posterior import anchored_scenarios
+        from promo.model.posterior import anchored_scenarios
         base = self.P.treatments()[0]
         scenarios = {
             "promo": DataTensors(non_media_treatments=base * .95),

@@ -3,8 +3,10 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from model import features, io_loaders, preprocess
-from model.config import Config
+from promo.model import features
+from promo.data import io_loaders
+from promo.data import preprocess
+from promo.config import Config
 
 
 class GiftMappingTest(unittest.TestCase):

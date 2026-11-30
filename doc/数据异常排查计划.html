@@ -24,7 +24,7 @@ code{font-size:.9em;overflow-wrap:anywhere}pre{border-left:3px solid var(--accen
 <li><strong>范围。</strong>订单取淘宝、天猫，按支付日期含首尾两天。当前汇总含货架、自播、李佳琦和二梯队达播；另核对其他或未归类项。面板按大单品及合并后的建模单元组织，保留全店与入模范围之间的差额。</li>
 <li><strong>件数和退款。</strong>订单源为 <code>proya_dataworks_dev.dwd_bly_multi_order_sku_product_s_1126</code>。按子单 <code>oid</code> 去重，完整套组匹配主赠规则，每个主品编码位置计 1 件。状态 5 在原支付日扣回该子单的全部主品位置。ERP 购买份数、部分退款和未付尾款标记用于拆解历史口径差异。两批源订单覆盖变化单独对账。</li>
 <li><strong>价格。</strong>子单的 <code>total_amount</code>、<code>share_amount</code> 分别提供规范价与极限价的金额，按主品零售价权重分摊。SKU 日两阶段分别取有效价格比的线性 P10，样本在扣退款前统计。日均成交价、P10、套组总价各列一栏。缺实付仍计件，退出实付价样本。</li>
-<li><strong>关联与费用。</strong>ERP 明细、主表使用两个 <code>refresh_20261127</code> 快照，由原 ERP 的 <code>ds=20261126</code> 构建。订单按 <code>oid</code> 接明细，主表按店铺和主单号关联。达播按 ERP 商品链接和成交区间匹配，自播子单优先。DBAS 取 <code>ds=20261116</code>，按实际投放日核对。<a href="../code/price-v10.1/data_fetch/config.toml">取数配置</a> · <a href="../code/price-v10.1/data_fetch/mc_sql.py">取数 SQL</a> · <a href="../code/price-v10.1/data_fetch/rebuild_erp_20261127.sql">ERP 快照血缘</a></li>
+<li><strong>关联与费用。</strong>ERP 明细、主表使用两个 <code>refresh_20261127</code> 快照，由原 ERP 的 <code>ds=20261126</code> 构建。订单按 <code>oid</code> 接明细，主表按店铺和主单号关联。达播按 ERP 商品链接和成交区间匹配，自播子单优先。DBAS 取 <code>ds=20261116</code>，按实际投放日核对。<a href="../code/price-v10.1/promo/data/fetch/config.toml">取数配置</a> · <a href="../code/price-v10.1/promo/data/fetch/mc_sql.py">取数 SQL</a> · <a href="../code/price-v10.1/data_fetch/rebuild_erp_20261127.sql">ERP 快照血缘</a></li>
 </ul>
 
 <h2>周六 11 月 28 日 · 从来源核到模型输入</h2>
@@ -56,13 +56,13 @@ cd /home/wuxuefeng/Desktop/proya/price/code/price-v10.1
 mkdir -p result
 audit=$(mktemp -d "$PWD/result/audit_$(date +%Y%m%d)_XXXXXX")
 git rev-parse HEAD &gt; "$audit/commit.txt"
-cp data_fetch/config.toml "$audit/config.toml"
-python -m data_fetch --config "$audit/config.toml" --out "$audit/agg" \
+cp promo/data/fetch/config.toml "$audit/config.toml"
+python -m promo.data.fetch --config "$audit/config.toml" --out "$audit/agg" \
   &gt; "$audit/export.log" 2&gt;&amp;1
-python -m model.run_pipeline --source agg --checks-only --data-dir "$audit/agg" \
+python -m promo.pipeline --source agg --checks-only --data-dir "$audit/agg" \
   --start 2024-01-01 --end 2026-09-30 --work-dir "$audit/runtime" \
   --out "$audit/checks_full" &gt; "$audit/full.log" 2&gt;&amp;1
-python -m model.run_pipeline --source agg --checks-only --data-dir "$audit/agg" \
+python -m promo.pipeline --source agg --checks-only --data-dir "$audit/agg" \
   --start 2024-01-01 --end 2025-12-31 --work-dir "$audit/runtime" \
   --out "$audit/checks_train" &gt; "$audit/train.log" 2&gt;&amp;1</code></pre>
 <p>用导出目录中的 <code>manifest.json</code> 核对实际日期、渠道、结果集和行数。基础检查先读 <code>data_checks.csv</code>、<code>order_source_by_day.csv</code>、<code>expense_unmatched.csv</code> 和 <code>feature_coverage_by_year.csv</code>。退出码为零代表命令执行完成，仍需读取检查内容判断业务异常。上游失败时保留批次日志，下游等待该批成功，重试沿用原批次目录。</p>

@@ -1,5 +1,9 @@
-"""原取数命令的兼容入口；实际实现位于同级 data_fetch。"""
-from data_fetch.__main__ import main
+"""兼容层：本模块已迁移到 promo.data.fetch.__main__。保留旧路径是为了旧脚本和旧模型存档仍可使用。"""
+import runpy
+import sys
 
 if __name__ == "__main__":
-    main()
+    runpy.run_module("promo.data.fetch.__main__", run_name="__main__", alter_sys=True)
+else:
+    import importlib
+    sys.modules[__name__] = importlib.import_module("promo.data.fetch.__main__")
